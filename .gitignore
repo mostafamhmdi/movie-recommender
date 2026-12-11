@@ -1,0 +1,7 @@
+*.db
+*.npz
+*.npy
+*.csv
+*.txt
+*.json
+*.h5
