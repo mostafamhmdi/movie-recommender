@@ -1,15 +1,15 @@
 /* ==========================================================================
-   Mood Tree — branching vibe atlas (Discover mode)
-   Scoped under #mood-tree-stage; inherits CineVault obsidian + gold system.
+   Mood Tree — Cosmic Branching Vibe Atlas (v4)
+   Scoped under #mood-tree-stage; matches Cosmic Obsidian + 3D Tilt system.
    ========================================================================== */
 
 #mood-tree-stage {
-  --mood-surface: #0d1118;
-  --mood-surface-2: #131924;
-  --mood-line: rgba(255, 255, 255, 0.08);
-  --mood-line-strong: rgba(255, 255, 255, 0.15);
+  --mood-surface: #0a0e18;
+  --mood-surface-2: #111727;
+  --mood-line: rgba(255, 255, 255, 0.085);
+  --mood-line-strong: rgba(255, 255, 255, 0.16);
   position: relative;
-  margin-bottom: 44px;
+  margin-bottom: 48px;
 }
 
 #mood-tree-stage .mood-shell {
@@ -20,15 +20,15 @@
 #mood-tree-stage .mood-shell::before {
   content: "";
   position: absolute;
-  top: -36px;
-  left: -40px;
-  right: -40px;
-  height: 320px;
+  top: -46px;
+  left: -48px;
+  right: -48px;
+  height: 360px;
   z-index: -1;
   background:
-    radial-gradient(ellipse 46% 70% at 16% 32%, rgba(122, 162, 255, 0.11), transparent 68%),
-    radial-gradient(ellipse 38% 62% at 72% 18%, rgba(232, 138, 138, 0.07), transparent 70%),
-    radial-gradient(ellipse 40% 60% at 48% 0%, rgba(229, 169, 60, 0.1), transparent 68%);
+    radial-gradient(ellipse 46% 70% at 14% 30%, rgba(111, 168, 255, 0.14), transparent 68%),
+    radial-gradient(ellipse 38% 64% at 74% 18%, rgba(240, 142, 150, 0.09), transparent 70%),
+    radial-gradient(ellipse 42% 62% at 48% 0%, rgba(235, 178, 72, 0.13), transparent 68%);
   pointer-events: none;
 }
 
@@ -39,7 +39,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 28px;
-  margin-bottom: 24px;
+  margin-bottom: 26px;
 }
 
 #mood-tree-stage .mood-head-copy {
@@ -51,35 +51,39 @@
   align-items: center;
   gap: 10px;
   margin: 0 0 14px;
-  color: var(--gold);
+  color: var(--gold-bright);
   font-size: 0.66rem;
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.19em;
   text-transform: uppercase;
 }
 
 #mood-tree-stage .mood-eyebrow span {
-  width: 26px;
+  width: 28px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, var(--gold));
+  background: linear-gradient(90deg, transparent, var(--gold-bright));
+  box-shadow: 0 0 10px rgba(235, 178, 72, 0.55);
 }
 
 #mood-tree-stage .mood-title {
   margin: 0;
   font-family: var(--serif);
-  font-size: clamp(2.6rem, 4.8vw, 4.3rem);
+  font-size: clamp(2.6rem, 4.9vw, 4.5rem);
   font-weight: 500;
-  line-height: 0.96;
-  letter-spacing: -0.035em;
-  color: var(--text);
+  line-height: 0.95;
+  letter-spacing: -0.038em;
+  background: linear-gradient(180deg, #ffffff 0%, #d9e2f3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 #mood-tree-stage .mood-lede {
   max-width: 56ch;
   margin: 14px 0 0;
   color: var(--muted);
-  font-size: 0.92rem;
-  line-height: 1.65;
+  font-size: 0.94rem;
+  line-height: 1.68;
 }
 
 #mood-tree-stage .mood-surprise-btn {
@@ -87,18 +91,25 @@
   align-items: center;
   gap: 9px;
   flex-shrink: 0;
-  height: 42px;
-  padding: 0 18px;
-  border: 1px solid rgba(229, 169, 60, 0.42);
+  height: 43px;
+  padding: 0 20px;
+  border: 1px solid rgba(235, 178, 72, 0.48);
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(229, 169, 60, 0.16), rgba(229, 169, 60, 0.05));
+  background: linear-gradient(135deg, rgba(235, 178, 72, 0.22), rgba(235, 178, 72, 0.06));
   color: var(--gold-bright);
-  font-size: 0.76rem;
+  font-size: 0.77rem;
   font-weight: 700;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.015em;
   cursor: pointer;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
-  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.2s ease;
 }
 
 #mood-tree-stage .mood-surprise-btn svg {
@@ -107,9 +118,12 @@
 }
 
 #mood-tree-stage .mood-surprise-btn:hover {
-  border-color: var(--gold);
-  background: rgba(229, 169, 60, 0.18);
-  transform: translateY(-1px);
+  border-color: var(--gold-bright);
+  background: linear-gradient(135deg, rgba(235, 178, 72, 0.32), rgba(235, 178, 72, 0.12));
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.45),
+    0 0 26px rgba(235, 178, 72, 0.22);
 }
 
 /* Breadcrumb --------------------------------------------------------------- */
@@ -119,12 +133,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 36px;
   margin-bottom: 18px;
 }
 
 #mood-tree-stage .mood-crumb {
-  padding: 5px 11px;
+  padding: 5px 12px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
@@ -137,28 +151,28 @@
 
 #mood-tree-stage .mood-crumb:hover {
   border-color: var(--mood-line);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--text);
 }
 
 #mood-tree-stage .mood-crumb.is-current {
-  border-color: rgba(229, 169, 60, 0.3);
-  background: rgba(229, 169, 60, 0.09);
+  border-color: rgba(235, 178, 72, 0.36);
+  background: rgba(235, 178, 72, 0.12);
   color: var(--gold-bright);
   cursor: default;
 }
 
 #mood-tree-stage .mood-crumb-sep {
-  color: rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.24);
   font-size: 0.68rem;
 }
 
-/* Level 1 — roots bento ---------------------------------------------------- */
+/* Level 1 — 3D Holographic Roots Bento ------------------------------------- */
 
 #mood-tree-stage .mood-roots {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 15px;
 }
 
 #mood-tree-stage .mood-root-card {
@@ -166,19 +180,46 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  min-height: 176px;
-  padding: 20px 20px 18px;
+  min-height: 184px;
+  padding: 21px 21px 19px;
   overflow: hidden;
-  border: 1px solid var(--mood-line);
-  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 21px;
   background:
-    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--mood-accent, #e5a93c) 16%, transparent), transparent 62%),
-    linear-gradient(180deg, rgba(20, 26, 38, 0.92), rgba(11, 14, 20, 0.96));
+    radial-gradient(120% 95% at 0% 0%, color-mix(in srgb, var(--mood-accent, #ebb248) 18%, transparent), transparent 62%),
+    linear-gradient(175deg, rgba(17, 23, 37, 0.88), rgba(8, 11, 19, 0.94));
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
-  transition: transform 0.2s ease, border-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+  backdrop-filter: blur(18px);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  transform-style: preserve-3d;
+  will-change: transform;
+  transition:
+    transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.22s ease,
+    opacity 0.22s ease,
+    box-shadow 0.24s ease;
+}
+
+#mood-tree-stage .mood-root-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at var(--glare-x, 30%) var(--glare-y, 20%),
+    rgba(255, 255, 255, 0.16),
+    color-mix(in srgb, var(--mood-accent, #ebb248) 10%, transparent) 38%,
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  pointer-events: none;
+  mix-blend-mode: screen;
 }
 
 #mood-tree-stage .mood-root-card::after {
@@ -186,54 +227,74 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(140deg, rgba(255, 255, 255, 0.05), transparent 42%);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.06), transparent 44%);
   pointer-events: none;
 }
 
 #mood-tree-stage .mood-root-card:hover {
-  border-color: color-mix(in srgb, var(--mood-accent, #e5a93c) 55%, transparent);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.36);
-  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--mood-accent, #ebb248) 60%, transparent);
+  box-shadow:
+    0 24px 54px rgba(0, 0, 0, 0.52),
+    0 0 34px color-mix(in srgb, var(--mood-accent, #ebb248) 16%, transparent);
+  transform: translateY(-3px);
+}
+
+#mood-tree-stage .mood-root-card.is-tilting {
+  transform: perspective(860px) rotateX(var(--tilt-rx, 0deg)) rotateY(var(--tilt-ry, 0deg)) translateY(-3px) !important;
+  transition: border-color 0.22s ease, box-shadow 0.24s ease, opacity 0.22s ease;
+}
+
+#mood-tree-stage .mood-root-card.is-tilting::before {
+  opacity: 1;
 }
 
 #mood-tree-stage .mood-root-card.is-selected {
-  border-color: color-mix(in srgb, var(--mood-accent, #e5a93c) 78%, transparent);
+  border-color: color-mix(in srgb, var(--mood-accent, #ebb248) 84%, transparent);
   background:
-    radial-gradient(120% 95% at 0% 0%, color-mix(in srgb, var(--mood-accent, #e5a93c) 26%, transparent), transparent 66%),
-    linear-gradient(180deg, rgba(23, 30, 44, 0.96), rgba(11, 14, 20, 0.98));
+    radial-gradient(125% 100% at 0% 0%, color-mix(in srgb, var(--mood-accent, #ebb248) 28%, transparent), transparent 66%),
+    linear-gradient(175deg, rgba(22, 30, 48, 0.94), rgba(9, 13, 22, 0.97));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--mood-accent, #e5a93c) 32%, transparent),
-    0 20px 44px rgba(0, 0, 0, 0.4);
+    0 0 0 1px color-mix(in srgb, var(--mood-accent, #ebb248) 38%, transparent),
+    0 0 42px color-mix(in srgb, var(--mood-accent, #ebb248) 22%, transparent),
+    0 24px 54px rgba(0, 0, 0, 0.56);
 }
 
 #mood-tree-stage .mood-roots.is-subdued .mood-root-card:not(.is-selected) {
-  opacity: 0.58;
+  opacity: 0.52;
+  filter: saturate(0.72);
 }
 
 #mood-tree-stage .mood-roots.is-subdued .mood-root-card:not(.is-selected):hover {
-  opacity: 0.95;
+  opacity: 0.96;
+  filter: saturate(1);
 }
 
 #mood-tree-stage .mood-root-glow {
   position: absolute;
-  top: -46px;
-  right: -38px;
-  width: 150px;
-  height: 150px;
+  top: -54px;
+  right: -42px;
+  width: 174px;
+  height: 174px;
   border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--mood-accent, #e5a93c) 28%, transparent), transparent 68%);
-  opacity: 0.8;
+  background: radial-gradient(circle, color-mix(in srgb, var(--mood-accent, #ebb248) 32%, transparent), transparent 68%);
+  opacity: 0.85;
   pointer-events: none;
+  transition: transform 0.35s ease, opacity 0.35s ease;
+}
+
+#mood-tree-stage .mood-root-card:hover .mood-root-glow {
+  transform: scale(1.16);
+  opacity: 1;
 }
 
 #mood-tree-stage .mood-root-index {
   position: relative;
-  color: color-mix(in srgb, var(--mood-accent, #e5a93c) 78%, white);
+  color: color-mix(in srgb, var(--mood-accent, #ebb248) 80%, white);
   font-family: var(--serif);
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   font-style: italic;
   letter-spacing: 0.04em;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 #mood-tree-stage .mood-root-title {
@@ -241,7 +302,7 @@
   margin-top: 8px;
   padding-right: 18px;
   font-family: var(--serif);
-  font-size: 1.45rem;
+  font-size: 1.5rem;
   font-weight: 500;
   line-height: 1.08;
   letter-spacing: -0.02em;
@@ -251,8 +312,8 @@
   position: relative;
   margin-top: 7px;
   color: var(--muted);
-  font-size: 0.76rem;
-  line-height: 1.45;
+  font-size: 0.77rem;
+  line-height: 1.48;
 }
 
 #mood-tree-stage .mood-root-preview {
@@ -261,15 +322,15 @@
   flex-wrap: wrap;
   gap: 5px;
   margin-top: auto;
-  padding-top: 14px;
+  padding-top: 15px;
 }
 
 #mood-tree-stage .mood-root-preview span {
-  padding: 3px 8px;
-  border: 1px solid color-mix(in srgb, var(--mood-accent, #e5a93c) 26%, transparent);
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--mood-accent, #ebb248) 28%, transparent);
   border-radius: 999px;
-  background: rgba(8, 10, 15, 0.42);
-  color: #b9c2d2;
+  background: rgba(4, 7, 13, 0.56);
+  color: #c1cbe0;
   font-size: 0.62rem;
   font-weight: 600;
   line-height: 1.35;
@@ -279,23 +340,35 @@
   position: absolute;
   right: 18px;
   bottom: 16px;
-  color: color-mix(in srgb, var(--mood-accent, #e5a93c) 82%, white);
-  font-size: 0.86rem;
-  opacity: 0.7;
-  transition: transform 0.18s ease, opacity 0.18s ease;
+  color: color-mix(in srgb, var(--mood-accent, #ebb248) 84%, white);
+  font-size: 0.9rem;
+  opacity: 0.72;
+  transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
 #mood-tree-stage .mood-root-card:hover .mood-root-arrow {
   opacity: 1;
-  transform: translateX(3px);
+  transform: translateX(4px);
 }
 
-/* Level 2 + 3 -------------------------------------------------------------- */
+/* Level 2 + 3 — Branches & Leaves ------------------------------------------ */
+
+@keyframes mood-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 
 #mood-tree-stage .mood-branches-wrap {
-  margin-top: 30px;
-  padding-top: 24px;
+  margin-top: 32px;
+  padding-top: 26px;
   border-top: 1px solid var(--mood-line);
+  animation: mood-reveal 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 #mood-tree-stage .mood-level-head {
@@ -303,13 +376,13 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 15px;
 }
 
 #mood-tree-stage .mood-level-num {
-  color: var(--gold);
+  color: var(--gold-bright);
   font-family: var(--serif);
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   font-style: italic;
   letter-spacing: 0.04em;
 }
@@ -317,7 +390,7 @@
 #mood-tree-stage .mood-level-head h2 {
   margin: 0;
   font-family: var(--serif);
-  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  font-size: clamp(1.38rem, 2.2vw, 1.9rem);
   font-weight: 500;
   letter-spacing: -0.02em;
   color: var(--text);
@@ -325,10 +398,10 @@
 
 #mood-tree-stage .mood-branch-all {
   margin-left: auto;
-  padding: 5px 12px;
-  border: 1px dashed rgba(229, 169, 60, 0.42);
+  padding: 6px 13px;
+  border: 1px dashed rgba(235, 178, 72, 0.46);
   border-radius: 999px;
-  background: rgba(229, 169, 60, 0.05);
+  background: rgba(235, 178, 72, 0.06);
   color: var(--gold-bright);
   font-size: 0.68rem;
   font-weight: 700;
@@ -339,45 +412,50 @@
 #mood-tree-stage .mood-branch-all:hover {
   border-style: solid;
   border-color: var(--gold);
-  background: rgba(229, 169, 60, 0.14);
+  background: rgba(235, 178, 72, 0.16);
 }
 
 #mood-tree-stage .mood-branches {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 13px;
 }
 
 #mood-tree-stage .mood-branch-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  min-height: 128px;
-  padding: 16px 17px;
+  min-height: 132px;
+  padding: 17px 18px;
   border: 1px solid var(--mood-line);
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(19, 25, 36, 0.88), rgba(11, 14, 20, 0.92));
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(16, 22, 36, 0.86), rgba(8, 12, 20, 0.92));
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 #mood-tree-stage .mood-branch-card:hover {
-  border-color: color-mix(in srgb, var(--mood-accent, #e5a93c) 46%, transparent);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--mood-accent, #ebb248) 52%, transparent);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.44);
 }
 
 #mood-tree-stage .mood-branch-card.is-active {
-  border-color: color-mix(in srgb, var(--mood-accent, #e5a93c) 72%, transparent);
+  border-color: color-mix(in srgb, var(--mood-accent, #ebb248) 76%, transparent);
   background:
-    linear-gradient(120deg, color-mix(in srgb, var(--mood-accent, #e5a93c) 13%, transparent), transparent 56%),
-    linear-gradient(180deg, rgba(20, 27, 40, 0.92), rgba(11, 14, 20, 0.95));
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+    linear-gradient(125deg, color-mix(in srgb, var(--mood-accent, #ebb248) 17%, transparent), transparent 58%),
+    linear-gradient(180deg, rgba(19, 27, 44, 0.92), rgba(9, 13, 22, 0.96));
+  box-shadow:
+    0 0 28px color-mix(in srgb, var(--mood-accent, #ebb248) 14%, transparent),
+    0 14px 32px rgba(0, 0, 0, 0.42);
 }
 
 #mood-tree-stage .mood-branch-num {
-  color: color-mix(in srgb, var(--mood-accent, #e5a93c) 75%, white);
+  color: color-mix(in srgb, var(--mood-accent, #ebb248) 78%, white);
   font-size: 0.62rem;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -386,30 +464,31 @@
 #mood-tree-stage .mood-branch-title {
   margin-top: 4px;
   font-family: var(--serif);
-  font-size: 1.08rem;
+  font-size: 1.12rem;
   font-weight: 500;
-  line-height: 1.15;
+  line-height: 1.16;
 }
 
 #mood-tree-stage .mood-branch-tagline {
   margin-top: 5px;
   color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.45;
+  font-size: 0.73rem;
+  line-height: 1.48;
 }
 
 #mood-tree-stage .mood-branch-meta {
   margin-top: auto;
   padding-top: 10px;
-  color: rgba(255, 255, 255, 0.38);
+  color: rgba(255, 255, 255, 0.42);
   font-size: 0.62rem;
   font-weight: 600;
 }
 
 #mood-tree-stage .mood-leaves-wrap {
-  margin-top: 22px;
-  padding-top: 18px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.09);
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+  animation: mood-reveal 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 #mood-tree-stage .mood-leaves {
@@ -422,55 +501,65 @@
   position: relative;
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr);
-  column-gap: 11px;
-  row-gap: 3px;
-  padding: 15px 17px;
+  column-gap: 12px;
+  row-gap: 4px;
+  padding: 16px 18px;
   border: 1px solid var(--mood-line);
-  border-radius: 14px;
-  background: rgba(13, 17, 24, 0.78);
+  border-radius: 16px;
+  background: rgba(11, 15, 25, 0.78);
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+  backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 #mood-tree-stage .mood-leaf-card:hover {
-  border-color: color-mix(in srgb, var(--mood-accent, #e5a93c) 44%, transparent);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--mood-accent, #ebb248) 50%, transparent);
+  background: rgba(15, 21, 34, 0.9);
+  transform: translateY(-1.5px);
 }
 
 #mood-tree-stage .mood-leaf-card.is-active {
-  border-color: color-mix(in srgb, var(--mood-accent, #e5a93c) 75%, transparent);
+  border-color: color-mix(in srgb, var(--mood-accent, #ebb248) 78%, transparent);
   background:
-    linear-gradient(120deg, color-mix(in srgb, var(--mood-accent, #e5a93c) 14%, transparent), transparent 58%),
-    rgba(15, 20, 29, 0.92);
+    linear-gradient(125deg, color-mix(in srgb, var(--mood-accent, #ebb248) 16%, transparent), transparent 60%),
+    rgba(14, 20, 32, 0.94);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--mood-accent, #e5a93c) 26%, transparent),
-    0 10px 26px rgba(0, 0, 0, 0.28);
+    0 0 0 1px color-mix(in srgb, var(--mood-accent, #ebb248) 30%, transparent),
+    0 0 26px color-mix(in srgb, var(--mood-accent, #ebb248) 14%, transparent),
+    0 12px 28px rgba(0, 0, 0, 0.38);
 }
 
 #mood-tree-stage .mood-leaf-dot {
   grid-row: 1 / span 3;
   align-self: start;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   margin-top: 6px;
   border-radius: 50%;
-  background: var(--mood-accent, #e5a93c);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--mood-accent, #e5a93c) 65%, transparent);
+  background: var(--mood-accent, #ebb248);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--mood-accent, #ebb248) 75%, transparent);
+}
+
+#mood-tree-stage .mood-leaf-card.is-active .mood-leaf-dot {
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--mood-accent, #ebb248) 26%, transparent),
+    0 0 18px var(--mood-accent, #ebb248);
 }
 
 #mood-tree-stage .mood-leaf-title {
   font-family: var(--serif);
-  font-size: 1.02rem;
+  font-size: 1.05rem;
   font-weight: 500;
   line-height: 1.18;
 }
 
 #mood-tree-stage .mood-leaf-tagline {
   color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.45;
+  font-size: 0.73rem;
+  line-height: 1.48;
 }
 
 #mood-tree-stage .mood-leaf-flags {
@@ -481,19 +570,19 @@
 }
 
 #mood-tree-stage .mood-leaf-flag {
-  padding: 2px 7px;
-  border: 1px solid rgba(229, 169, 60, 0.26);
+  padding: 2px 8px;
+  border: 1px solid rgba(235, 178, 72, 0.3);
   border-radius: 999px;
-  background: rgba(229, 169, 60, 0.06);
+  background: rgba(235, 178, 72, 0.08);
   color: var(--gold-bright);
-  font-size: 0.58rem;
+  font-size: 0.59rem;
   font-weight: 700;
 }
 
 #mood-tree-stage .mood-leaf-flag.is-avoid {
-  border-color: rgba(232, 138, 138, 0.26);
-  background: rgba(232, 138, 138, 0.06);
-  color: #e9b0b0;
+  border-color: rgba(240, 142, 150, 0.32);
+  background: rgba(240, 142, 150, 0.08);
+  color: #f4b7bc;
 }
 
 /* Tree loading / error ----------------------------------------------------- */
@@ -508,10 +597,10 @@
 }
 
 #mood-tree-stage .mood-loader {
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgba(229, 169, 60, 0.22);
-  border-top-color: var(--gold);
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(235, 178, 72, 0.22);
+  border-top-color: var(--gold-bright);
   border-radius: 50%;
   animation: mood-spin 0.8s linear infinite;
 }
@@ -528,41 +617,55 @@
   align-items: flex-start;
   gap: 6px;
   padding: 20px;
-  border: 1px solid rgba(232, 138, 138, 0.26);
-  border-radius: 14px;
-  background: rgba(232, 138, 138, 0.05);
-  color: #e8b4b4;
+  border: 1px solid rgba(240, 142, 150, 0.3);
+  border-radius: 16px;
+  background: rgba(240, 142, 150, 0.07);
+  color: #f3bcc1;
   font-size: 0.78rem;
 }
 
 #mood-tree-stage .mood-tree-error strong {
-  color: #f5d0d0;
+  color: #fce0e2;
 }
 
 #mood-tree-stage .mood-tree-error button {
   margin-top: 6px;
-  padding: 5px 12px;
-  border: 1px solid rgba(232, 138, 138, 0.4);
+  padding: 6px 13px;
+  border: 1px solid rgba(240, 142, 150, 0.45);
   border-radius: 999px;
-  background: rgba(232, 138, 138, 0.1);
-  color: #f0b6b6;
+  background: rgba(240, 142, 150, 0.14);
+  color: #f8c6ca;
   font-size: 0.68rem;
   font-weight: 700;
   cursor: pointer;
 }
 
-/* Results panel ------------------------------------------------------------ */
+/* Obsidian Glass Results Panel --------------------------------------------- */
 
 #mood-tree-stage .mood-results {
   position: relative;
-  margin-top: 34px;
-  padding: 24px 24px 28px;
-  border: 1px solid var(--mood-line);
-  border-radius: 22px;
+  margin-top: 36px;
+  padding: 26px 26px 30px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 26px;
   background:
-    radial-gradient(90% 70% at 0% 0%, rgba(229, 169, 60, 0.06), transparent 60%),
-    linear-gradient(180deg, rgba(17, 22, 32, 0.84), rgba(10, 13, 19, 0.92));
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.32);
+    radial-gradient(90% 70% at 0% 0%, rgba(235, 178, 72, 0.09), transparent 60%),
+    linear-gradient(180deg, rgba(15, 21, 34, 0.84), rgba(7, 10, 18, 0.94));
+  box-shadow:
+    0 30px 76px rgba(0, 0, 0, 0.54),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(22px) saturate(1.2);
+}
+
+#mood-tree-stage .mood-results::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(250, 212, 131, 0.45), transparent);
+  pointer-events: none;
 }
 
 #mood-tree-stage .mood-results-head {
@@ -578,10 +681,10 @@
 
 #mood-tree-stage .mood-results-eyebrow {
   margin: 0 0 6px;
-  color: var(--muted);
+  color: var(--gold);
   font-size: 0.64rem;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
@@ -589,32 +692,32 @@
 #mood-tree-stage .mood-results-title {
   margin: 0;
   font-family: var(--serif);
-  font-size: clamp(1.55rem, 2.8vw, 2.2rem);
+  font-size: clamp(1.6rem, 2.8vw, 2.28rem);
   font-weight: 500;
   line-height: 1.06;
   letter-spacing: -0.025em;
 }
 
 #mood-tree-stage .mood-results-tagline {
-  margin: 6px 0 0;
+  margin: 7px 0 0;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
 }
 
 #mood-tree-stage .mood-node-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 11px;
 }
 
 #mood-tree-stage .mood-node-meta span {
-  padding: 3px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.03);
-  color: #aeb8c8;
-  font-size: 0.62rem;
+  background: rgba(255, 255, 255, 0.04);
+  color: #b8c4d8;
+  font-size: 0.63rem;
   font-weight: 600;
 }
 
@@ -625,7 +728,7 @@
 #mood-tree-stage .mood-placeholder h2 {
   margin: 0;
   font-family: var(--serif);
-  font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+  font-size: clamp(1.42rem, 2.4vw, 1.95rem);
   font-weight: 500;
   letter-spacing: -0.02em;
 }
@@ -633,8 +736,8 @@
 #mood-tree-stage .mood-placeholder p:last-child {
   margin: 8px 0 0;
   color: var(--muted);
-  font-size: 0.8rem;
-  line-height: 1.6;
+  font-size: 0.82rem;
+  line-height: 1.62;
 }
 
 #mood-tree-stage .mood-controls {
@@ -643,7 +746,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 18px 0 20px;
+  margin: 18px 0 22px;
   padding-top: 16px;
   border-top: 1px solid var(--mood-line);
 }
@@ -666,17 +769,17 @@
   padding: 3px;
   border: 1px solid var(--mood-line);
   border-radius: 999px;
-  background: rgba(9, 12, 17, 0.66);
+  background: rgba(4, 6, 12, 0.72);
 }
 
 #mood-tree-stage .mood-variant-pill {
-  height: 28px;
-  padding: 0 12px;
+  height: 29px;
+  padding: 0 13px;
   border: none;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: 0.69rem;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.16s ease;
@@ -687,22 +790,22 @@
 }
 
 #mood-tree-stage .mood-variant-pill.is-active {
-  background: linear-gradient(135deg, rgba(229, 169, 60, 0.22), rgba(229, 169, 60, 0.1));
+  background: linear-gradient(135deg, rgba(235, 178, 72, 0.25), rgba(235, 178, 72, 0.1));
   color: var(--gold-bright);
-  box-shadow: inset 0 0 0 1px rgba(229, 169, 60, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(235, 178, 72, 0.34);
 }
 
 #mood-tree-stage .mood-duration-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 12px;
+  height: 35px;
+  padding: 0 13px;
   border: 1px solid var(--mood-line);
   border-radius: 999px;
-  background: rgba(9, 12, 17, 0.6);
+  background: rgba(4, 6, 12, 0.66);
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: 0.69rem;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.16s ease;
@@ -719,21 +822,21 @@
 }
 
 #mood-tree-stage .mood-duration-toggle.is-active {
-  border-color: rgba(232, 138, 138, 0.42);
-  background: rgba(232, 138, 138, 0.09);
-  color: #f0aeae;
+  border-color: rgba(240, 142, 150, 0.48);
+  background: rgba(240, 142, 150, 0.12);
+  color: #f6b7bc;
 }
 
 #mood-tree-stage .mood-timing {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid rgba(111, 168, 232, 0.22);
+  padding: 5px 11px;
+  border: 1px solid rgba(111, 168, 255, 0.26);
   border-radius: 999px;
-  background: rgba(111, 168, 232, 0.06);
-  color: #a9c6ee;
-  font-size: 0.62rem;
+  background: rgba(111, 168, 255, 0.08);
+  color: #b7d2f8;
+  font-size: 0.63rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -742,8 +845,8 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #7fb2ea;
-  box-shadow: 0 0 8px rgba(111, 168, 232, 0.6);
+  background: #87bcff;
+  box-shadow: 0 0 10px rgba(111, 168, 255, 0.78);
 }
 
 #mood-tree-stage .mood-timing.is-pending {
@@ -751,44 +854,45 @@
 }
 
 #mood-tree-stage .mood-refine-btn {
-  height: 34px;
-  padding: 0 13px;
-  border: 1px solid rgba(111, 168, 232, 0.34);
+  height: 35px;
+  padding: 0 14px;
+  border: 1px solid rgba(111, 168, 255, 0.38);
   border-radius: 999px;
-  background: rgba(111, 168, 232, 0.08);
-  color: #b7d1f2;
-  font-size: 0.68rem;
+  background: rgba(111, 168, 255, 0.1);
+  color: #c6ddfc;
+  font-size: 0.69rem;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: all 0.18s ease;
 }
 
 #mood-tree-stage .mood-refine-btn:hover {
-  border-color: #8fb8ec;
-  background: rgba(111, 168, 232, 0.16);
-  color: #dbe9fb;
+  border-color: #93c1ff;
+  background: rgba(111, 168, 255, 0.2);
+  color: #e6f1ff;
+  transform: translateY(-1px);
 }
 
 #mood-tree-stage .mood-grid {
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 #mood-tree-stage .mood-empty {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 28px 18px;
-  border: 1px dashed rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
+  gap: 6px;
+  padding: 32px 18px;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   text-align: center;
 }
 
 #mood-tree-stage .mood-empty strong {
   color: var(--text);
   font-family: var(--serif);
-  font-size: 1.08rem;
+  font-size: 1.12rem;
   font-weight: 500;
 }
 
@@ -803,7 +907,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   #mood-tree-stage .mood-root-card {
-    min-height: 158px;
+    min-height: 162px;
   }
   #mood-tree-stage .mood-branches {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -818,14 +922,14 @@
   }
   #mood-tree-stage .mood-roots {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 11px;
   }
   #mood-tree-stage .mood-root-card {
-    min-height: 152px;
+    min-height: 156px;
     padding: 16px;
   }
   #mood-tree-stage .mood-root-title {
-    font-size: 1.24rem;
+    font-size: 1.26rem;
   }
   #mood-tree-stage .mood-branches {
     grid-template-columns: 1fr;
@@ -837,8 +941,8 @@
     grid-template-columns: 1fr;
   }
   #mood-tree-stage .mood-results {
-    padding: 18px 16px 22px;
-    border-radius: 18px;
+    padding: 20px 16px 24px;
+    border-radius: 20px;
   }
   #mood-tree-stage .mood-branch-all {
     margin-left: 0;

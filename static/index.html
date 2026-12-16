@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0a0c10" />
+  <meta name="theme-color" content="#03040a" />
   <meta name="description" content="CineVault — a local, content-based film discovery atlas with a solar-system recommender." />
   <title>CineVault — Local Film Archive</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Vazirmatn:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
-  <link rel="stylesheet" href="/static/story.css?v=3" />
-  <link rel="stylesheet" href="/static/moods.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <link rel="stylesheet" href="/static/story.css?v=4" />
+  <link rel="stylesheet" href="/static/moods.css?v=4" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -282,7 +282,9 @@
         <div class="galaxy-layout">
           <div class="galaxy-stage" id="galaxy-stage">
             <div class="galaxy-canvas" id="galaxy-canvas">
+              <canvas class="galaxy-cosmos-canvas" id="galaxy-cosmos-canvas" aria-hidden="true"></canvas>
               <div class="galaxy-aura" id="galaxy-aura" aria-hidden="true"></div>
+              <div class="galaxy-shockwave" id="galaxy-shockwave" aria-hidden="true"></div>
               <svg class="galaxy-svg" id="galaxy-svg" aria-hidden="true"></svg>
               <div class="galaxy-nodes" id="galaxy-nodes"></div>
               <div class="galaxy-loading hidden" id="galaxy-loading">
@@ -303,6 +305,7 @@
     <section id="story-view" class="view story-view hidden" aria-live="polite"></section>
   </main>
 
-  <script src="/static/app.js?v=3" type="module"></script>
+  <script src="/static/app.js?v=4" type="module"></script>
+  <script src="/static/cosmos.js?v=4" type="module"></script>
 </body>
 </html>
