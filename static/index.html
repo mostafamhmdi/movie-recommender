@@ -3,55 +3,75 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0c10" />
+  <meta name="description" content="CineVault — a local, content-based film discovery atlas with a solar-system recommender." />
   <title>CineVault — Local Film Archive</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/story.css" />
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+  <a class="skip-link" href="#content">Skip to content</a>
+
   <header class="site-header">
     <div class="header-inner">
-      <a href="/" class="brand" id="brand-link" aria-label="CineVault Home">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span class="brand-name">CineVault</span>
+      <a href="/" class="brand" id="brand-link" aria-label="CineVault home">
+        <span class="brand-mark" aria-hidden="true"><span class="brand-orbit"></span></span>
+        <span class="brand-word">
+          <span class="brand-name">CineVault</span>
+          <span class="brand-tag">Local Film Archive</span>
+        </span>
       </a>
 
-      <form class="search-form" id="search-form" role="search">
-        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <circle cx="11" cy="11" r="7"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        <input
-          type="search"
-          id="search-input"
-          class="search-input"
-          placeholder="Search titles, directors, cast, or plot keywords..."
-          autocomplete="off"
-          aria-label="Search movies"
-        />
-        <button type="button" id="clear-search-btn" class="clear-btn hidden" aria-label="Clear search">&times;</button>
-      </form>
+      <nav class="primary-nav" id="primary-nav" aria-label="Primary">
+        <a href="/" class="nav-link" data-nav="discover">Discover</a>
+        <a href="/genres" class="nav-link" data-nav="genres">Genres</a>
+        <a href="/recommend" class="nav-link" data-nav="galaxy">Galaxy</a>
+        <a href="/story" class="nav-link" data-nav="story">Story</a>
+      </nav>
+
+      <div class="search-shell" id="search-shell">
+        <form class="search-form" id="search-form" role="search">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            type="search"
+            id="search-input"
+            class="search-input"
+            placeholder="Search films, directors, cast…"
+            autocomplete="off"
+            spellcheck="false"
+            role="combobox"
+            aria-label="Search movies"
+            aria-autocomplete="list"
+            aria-controls="search-dropdown"
+            aria-expanded="false"
+          />
+          <kbd class="search-kbd" id="search-kbd" aria-hidden="true">/</kbd>
+          <button type="button" id="clear-search-btn" class="clear-btn hidden" aria-label="Clear search">&times;</button>
+        </form>
+        <div class="search-dropdown hidden" id="search-dropdown" role="listbox" aria-label="Search suggestions"></div>
+      </div>
 
       <div class="header-actions">
-        <button type="button" id="graph-nav-btn" class="btn btn-ghost" title="Explore the recommendation graph">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="12" cy="12" r="2.5"></circle>
-            <circle cx="5" cy="5" r="2"></circle>
-            <circle cx="19" cy="6" r="2"></circle>
-            <circle cx="6" cy="19" r="2"></circle>
-            <circle cx="18" cy="18" r="2"></circle>
-            <line x1="10.2" y1="10.4" x2="6.3" y2="6.2"></line>
-            <line x1="13.9" y1="10.9" x2="17.6" y2="7.2"></line>
-            <line x1="10.4" y1="13.9" x2="7.2" y2="17.4"></line>
-            <line x1="13.8" y1="13.5" x2="16.8" y2="16.8"></line>
+        <button type="button" id="graph-nav-btn" class="btn btn-ghost btn-graph" title="Open the recommendation galaxy">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="2.4"></circle>
+            <ellipse cx="12" cy="12" rx="8.2" ry="3.4" transform="rotate(-28 12 12)"></ellipse>
+            <ellipse cx="12" cy="12" rx="8.2" ry="3.4" transform="rotate(48 12 12)"></ellipse>
+            <circle cx="19.6" cy="8.3" r="1.2" fill="currentColor" stroke="none"></circle>
           </svg>
-          <span>Recommender Graph</span>
+          <span>Graph</span>
         </button>
-        <button type="button" id="shuffle-btn" class="btn btn-primary">
+        <button type="button" id="shuffle-btn" class="btn btn-primary" title="Shuffle the archive">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <polyline points="16 3 21 3 21 8"></polyline>
             <line x1="4" y1="20" x2="21" y2="3"></line>
@@ -59,156 +79,224 @@
             <line x1="15" y1="15" x2="21" y2="21"></line>
             <line x1="4" y1="4" x2="9" y2="9"></line>
           </svg>
-          <span>Shuffle Movies</span>
+          <span>Shuffle</span>
         </button>
       </div>
     </div>
   </header>
 
-  <main id="browse-view" class="main-container">
-    <section class="controls-band" aria-label="Categories and Filters">
-      <div class="genre-strip-wrap">
-        <div class="genre-strip" id="genre-strip" role="tablist" aria-label="Genres"></div>
+  <main id="content">
+    <!-- Discover + genre-scoped browse -->
+    <section id="browse-view" class="view browse-view hidden">
+      <div class="hero-wrap" id="hero-wrap">
+        <section class="hero-spotlight" id="hero-spotlight" aria-label="Editorial spotlight"></section>
       </div>
 
-      <div class="filter-bar">
-        <div class="filter-group">
-          <label for="filter-year-min">From</label>
-          <input type="number" id="filter-year-min" placeholder="1920" min="1870" max="2030" />
+      <div class="page-shell">
+        <section class="genre-banner hidden" id="genre-banner" aria-label="Genre overview"></section>
+
+        <div class="discover-toolbar" id="discover-toolbar">
+          <div class="mode-toggle" id="mode-toggle" role="group" aria-label="Discovery mode">
+            <button type="button" class="mode-pill is-active" data-mode="acclaimed">Acclaimed Picks</button>
+            <button type="button" class="mode-pill" data-mode="archive">Deep Archive Shuffle</button>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" id="filters-toggle" class="btn btn-ghost filter-toggle" aria-expanded="false" aria-controls="filter-drawer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <line x1="4" y1="7" x2="20" y2="7"></line>
+                <line x1="7" y1="12" x2="17" y2="12"></line>
+                <line x1="10" y1="17" x2="14" y2="17"></line>
+              </svg>
+              <span>Filters</span>
+              <span class="filter-badge hidden" id="filter-badge">0</span>
+            </button>
+          </div>
         </div>
-        <div class="filter-group">
-          <label for="filter-year-max">To</label>
-          <input type="number" id="filter-year-max" placeholder="2026" min="1870" max="2030" />
+
+        <div class="genre-strip-wrap" id="genre-strip-wrap">
+          <div class="genre-strip" id="genre-strip" role="tablist" aria-label="Genres"></div>
         </div>
-        <div class="filter-group">
-          <label for="filter-rating">Min IMDb</label>
-          <select id="filter-rating">
-            <option value="">Any</option>
-            <option value="5">5.0+</option>
-            <option value="6">6.0+</option>
-            <option value="7">7.0+</option>
-            <option value="7.5">7.5+</option>
-            <option value="8">8.0+</option>
-            <option value="8.5">8.5+</option>
-          </select>
+
+        <div class="preset-row hidden" id="genre-presets" role="group" aria-label="Genre presets"></div>
+
+        <div class="filter-drawer" id="filter-drawer">
+          <div class="filter-drawer-inner">
+            <div class="filter-group">
+              <label for="filter-year-min">Year from</label>
+              <input type="number" id="filter-year-min" placeholder="1920" min="1870" max="2035" />
+            </div>
+            <div class="filter-group">
+              <label for="filter-year-max">Year to</label>
+              <input type="number" id="filter-year-max" placeholder="2026" min="1870" max="2035" />
+            </div>
+            <div class="filter-group">
+              <label for="filter-rating">Min IMDb</label>
+              <select id="filter-rating">
+                <option value="">Any</option>
+                <option value="5">5.0+</option>
+                <option value="6">6.0+</option>
+                <option value="7">7.0+</option>
+                <option value="7.5">7.5+</option>
+                <option value="8">8.0+</option>
+                <option value="8.5">8.5+</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="filter-votes">Min votes</label>
+              <select id="filter-votes">
+                <option value="">Any</option>
+                <option value="100">100+</option>
+                <option value="1000">1,000+</option>
+                <option value="10000">10,000+</option>
+                <option value="50000">50,000+</option>
+                <option value="100000">100,000+</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="filter-language">Language</label>
+              <select id="filter-language">
+                <option value="">All</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="filter-sort">Sort</label>
+              <select id="filter-sort">
+                <option value="popularity">Popularity</option>
+                <option value="rating">IMDb rating</option>
+                <option value="votes">Most voted</option>
+                <option value="year">Release year</option>
+                <option value="hidden">Hidden gems</option>
+                <option value="random">Random</option>
+              </select>
+            </div>
+            <button type="button" id="reset-filters-btn" class="btn btn-ghost hidden">Reset filters</button>
+          </div>
         </div>
-        <div class="filter-group">
-          <label for="filter-votes">Min Votes</label>
-          <select id="filter-votes">
-            <option value="">Any</option>
-            <option value="100">100+</option>
-            <option value="1000">1,000+</option>
-            <option value="10000">10,000+</option>
-            <option value="50000">50,000+</option>
-            <option value="100000">100,000+</option>
-          </select>
+
+        <div class="results-meta">
+          <div class="results-summary" id="results-summary"></div>
+          <div class="active-chips" id="active-chips"></div>
         </div>
-        <div class="filter-group">
-          <label for="filter-language">Language</label>
-          <select id="filter-language">
-            <option value="">All</option>
-          </select>
-        </div>
-        <div class="filter-group">
-          <label for="filter-sort">Sort</label>
-          <select id="filter-sort">
-            <option value="popularity">Popularity</option>
-            <option value="rating">IMDb Rating</option>
-            <option value="votes">Most Voted</option>
-            <option value="year">Release Year</option>
-            <option value="random">Random</option>
-          </select>
-        </div>
-        <button type="button" id="reset-filters-btn" class="btn btn-ghost hidden">Reset filters</button>
+
+        <section class="movie-grid" id="movie-grid" aria-live="polite"></section>
+
+        <nav class="pagination hidden" id="pagination" aria-label="Pagination">
+          <button type="button" id="prev-page-btn" class="btn btn-ghost">Previous</button>
+          <span id="page-indicator" class="page-indicator"></span>
+          <button type="button" id="next-page-btn" class="btn btn-ghost">Next</button>
+        </nav>
       </div>
     </section>
 
-    <div class="results-meta" id="results-meta">
-      <div class="results-summary" id="results-summary"></div>
-      <div class="active-chips" id="active-chips"></div>
-    </div>
+    <!-- Genres hub -->
+    <section id="genres-view" class="view page-shell genres-view hidden">
+      <header class="section-head">
+        <p class="eyebrow"><span></span>The atlas</p>
+        <h1 class="display-title">Every doorway<br />into cinema.</h1>
+        <p class="section-lede">
+          Twenty-three canonical genres, drawn from 364,000 films. Each room is a
+          different way to get lost in the archive.
+        </p>
+      </header>
+      <div class="genre-hub-grid" id="genre-hub-grid" aria-live="polite"></div>
+    </section>
 
-    <section class="movie-grid" id="movie-grid" aria-live="polite"></section>
+    <!-- Movie detail -->
+    <section id="detail-view" class="view detail-view hidden" aria-live="polite"></section>
 
-    <nav class="pagination hidden" id="pagination" aria-label="Pagination">
-      <button type="button" id="prev-page-btn" class="btn btn-ghost">Previous</button>
-      <span id="page-indicator" class="page-indicator"></span>
-      <button type="button" id="next-page-btn" class="btn btn-ghost">Next</button>
-    </nav>
-  </main>
-
-  <main id="detail-view" class="detail-view hidden" aria-live="polite"></main>
-
-  <main id="graph-view" class="graph-view hidden">
-    <div class="graph-shell">
-      <section class="graph-controls" aria-label="Recommendation controls">
-        <div class="graph-picker">
-          <label class="graph-field-label" for="graph-search-input">Center a film</label>
-          <div class="graph-search-wrap">
-            <svg class="graph-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <circle cx="11" cy="11" r="7"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input
-              type="text"
-              id="graph-search-input"
-              class="graph-search-input"
-              placeholder="Search 360,000+ films by title, director or cast…"
-              autocomplete="off"
-              aria-label="Search for a film to center the graph"
-            />
-            <button type="button" id="graph-search-clear" class="clear-btn hidden" aria-label="Clear search">&times;</button>
-            <div id="graph-search-results" class="graph-search-results hidden" role="listbox"></div>
-          </div>
-        </div>
-
-        <div class="graph-control-group">
-          <button type="button" id="graph-random-btn" class="btn btn-ghost">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <rect x="3" y="3" width="18" height="18" rx="4"></rect>
-              <circle cx="8.5" cy="8.5" r="1.4"></circle>
-              <circle cx="15.5" cy="15.5" r="1.4"></circle>
-              <circle cx="15.5" cy="8.5" r="1.4"></circle>
-              <circle cx="8.5" cy="15.5" r="1.4"></circle>
-            </svg>
-            <span>Random Film</span>
-          </button>
-
-          <div class="graph-slider">
-            <div class="graph-slider-labels">
-              <span>Story</span>
-              <output id="graph-alpha-value">0.60</output>
-              <span>Metadata</span>
-            </div>
-            <input type="range" id="graph-alpha" min="0" max="1" step="0.05" value="0.6" aria-label="Story versus metadata weighting" />
-          </div>
-
-          <div class="graph-select">
-            <label class="graph-field-label" for="graph-neighbors">Neighbors</label>
-            <select id="graph-neighbors">
-              <option value="8">8</option>
-              <option value="12" selected>12</option>
-              <option value="16">16</option>
-              <option value="20">20</option>
-            </select>
-          </div>
-        </div>
-      </section>
-
-      <div class="graph-main">
-        <div class="graph-stage">
-          <div class="graph-canvas" id="graph-canvas">
-            <svg class="graph-svg" id="graph-svg" aria-hidden="true"></svg>
-            <div class="graph-nodes" id="graph-nodes"></div>
-            <div class="graph-loading hidden" id="graph-loading">
-              <span class="graph-loader"></span>
-              <p>Mapping the constellation…</p>
+    <!-- Galaxy -->
+    <section id="galaxy-view" class="view galaxy-view hidden">
+      <div class="galaxy-shell">
+        <section class="galaxy-controls" aria-label="Galaxy controls">
+          <div class="galaxy-seed-dock hidden" id="galaxy-seed-dock" aria-label="Constellation seeds"></div>
+          <div class="galaxy-picker">
+            <label class="field-label" for="galaxy-search-input">Travel to a film</label>
+            <div class="graph-search-wrap" id="galaxy-search-wrap">
+              <svg class="graph-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="text"
+                id="galaxy-search-input"
+                class="graph-search-input"
+                placeholder="Search 364,000 films by title, director or cast…"
+                autocomplete="off"
+                aria-label="Search for a film to centre the galaxy"
+                aria-controls="galaxy-search-results"
+                aria-expanded="false"
+              />
+              <button type="button" id="galaxy-search-clear" class="clear-btn hidden" aria-label="Clear search">&times;</button>
+              <div id="galaxy-search-results" class="graph-search-results hidden" role="listbox"></div>
             </div>
           </div>
+
+          <div class="galaxy-control-group">
+            <button type="button" id="graph-random-btn" class="btn btn-ghost">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+                <circle cx="8.5" cy="8.5" r="1.4"></circle>
+                <circle cx="15.5" cy="15.5" r="1.4"></circle>
+                <circle cx="15.5" cy="8.5" r="1.4"></circle>
+                <circle cx="8.5" cy="15.5" r="1.4"></circle>
+              </svg>
+              <span>Random Acclaimed Film</span>
+            </button>
+
+            <div class="graph-slider">
+              <div class="graph-slider-labels">
+                <span>Story</span>
+                <output id="graph-alpha-value">0.60</output>
+                <span>Metadata</span>
+              </div>
+              <input type="range" id="graph-alpha" min="0" max="1" step="0.05" value="0.6" aria-label="Story versus metadata weighting" />
+            </div>
+
+            <div class="galaxy-mode-toggle hidden" id="galaxy-mode-toggle" role="group" aria-label="Multi-film blend mode">
+              <button type="button" class="galaxy-mode-btn is-active" data-mode="blend" aria-pressed="true" title="Blend: smooth intersection of every seed's DNA">
+                <span>Blend</span>
+                <small>Intersection</small>
+              </button>
+              <button type="button" class="galaxy-mode-btn" data-mode="mix" aria-pressed="false" title="Mix: weighted taste union of the seeds">
+                <span>Mix</span>
+                <small>Taste Mix</small>
+              </button>
+            </div>
+
+            <div class="graph-select">
+              <label class="field-label" for="graph-neighbors">Neighbors</label>
+              <select id="graph-neighbors">
+                <option value="8">8</option>
+                <option value="12" selected>12</option>
+                <option value="16">16</option>
+                <option value="20">20</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <div class="galaxy-layout">
+          <div class="galaxy-stage" id="galaxy-stage">
+            <div class="galaxy-canvas" id="galaxy-canvas">
+              <div class="galaxy-aura" id="galaxy-aura" aria-hidden="true"></div>
+              <svg class="galaxy-svg" id="galaxy-svg" aria-hidden="true"></svg>
+              <div class="galaxy-nodes" id="galaxy-nodes"></div>
+              <div class="galaxy-loading hidden" id="galaxy-loading">
+                <span class="graph-loader"></span>
+                <p>Mapping the constellation…</p>
+              </div>
+            </div>
+            <div class="galaxy-tiers" id="galaxy-tiers"></div>
+          </div>
+          <aside class="galaxy-inspector" id="graph-inspector"></aside>
         </div>
-        <aside class="graph-inspector" id="graph-inspector"></aside>
+
+        <nav class="journey-trail" id="journey-trail" aria-label="Galaxy journey trail"></nav>
       </div>
-    </div>
+    </section>
+
+    <!-- Story prompt search -->
+    <section id="story-view" class="view story-view hidden" aria-live="polite"></section>
   </main>
 
   <script src="/static/app.js" type="module"></script>

@@ -8,8 +8,8 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import app  # noqa: E402
-from recommender import engine  # noqa: E402
+from app import app, story_engine  # noqa: E402
+from recommender import CACHE_POOL, engine  # noqa: E402
 
 
 def timed(label, fn):
@@ -57,6 +57,12 @@ with TestClient(app) as client:
     check("overview count reported", isinstance(rec["overview_valid_count"], int) and rec["overview_valid_count"] > 0, str(rec["overview_valid_count"]))
     check("plot count reported", isinstance(rec["plot_count"], int) and rec["plot_count"] > 0, str(rec["plot_count"]))
     check("no legacy reliability flag", "story_reliable_vectors" not in rec)
+    story_status = health.get("story_search", {})
+    check(
+        "story model detected without loading weights",
+        story_status.get("model_found") is True and story_status.get("model_loaded") is False,
+        str(story_status),
+    )
 
     print("\n=== 2. Existing endpoints still work ===")
     r = client.get("/api/movies/random?limit=6")
@@ -73,6 +79,67 @@ with TestClient(app) as client:
 
     r = client.get("/api/movies?genre=Drama&year_min=2000&rating_min=8.0&sort=rating&limit=5")
     check("filtered browse", r.status_code == 200 and r.json()["total"] > 0)
+
+    r = client.get("/api/movies?sort=hidden&rating_min=7.0&min_votes=500&max_votes=50000&limit=5")
+    check(
+        "hidden-gems sort + max_votes filter",
+        r.status_code == 200 and 0 < r.json()["total"] and len(r.json()["items"]) > 0,
+    )
+
+    print("\n=== 2b. New curation / autocomplete / genre helpers ===")
+    sug = client.get("/api/search/suggest?q=Godfather&limit=8").json()
+    check(
+        "suggest 'Godfather' ranks The Godfather #1",
+        sug["items"] and sug["items"][0]["title"] == "The Godfather",
+        str(sug["items"][0]["title"] if sug["items"] else None),
+    )
+    sug = client.get("/api/search/suggest?q=Inception&limit=8").json()
+    check(
+        "suggest 'Inception' ranks Inception #1",
+        sug["items"] and sug["items"][0]["title"] == "Inception",
+        str(sug["items"][0]["title"] if sug["items"] else None),
+    )
+    check(
+        "suggest rows carry director + genre + poster fields",
+        all(
+            key in sug["items"][0]
+            for key in ("id", "title", "year", "poster_path", "imdb_rating", "director", "genre")
+        ),
+    )
+
+    spotlight = client.get("/api/movies/spotlight").json()
+    check(
+        "spotlight returns acclaimed film with overview/poster",
+        spotlight.get("imdb_rating", 0) >= 7.4
+        and spotlight.get("imdb_voting", 0) >= 25000
+        and bool(spotlight.get("poster_path"))
+        and bool(spotlight.get("overview")),
+        str({k: spotlight.get(k) for k in ("title", "imdb_rating", "imdb_voting")}),
+    )
+
+    r = client.get("/api/movies/random?acclaimed=true&require_poster=true&limit=8")
+    check(
+        "random acclaimed returns 8 high-quality posters",
+        r.status_code == 200
+        and len(r.json()["items"]) == 8
+        and all(i["imdb_rating"] >= 7.4 and i["poster_path"] for i in r.json()["items"]),
+    )
+
+    canon = client.get("/api/genres?canonical=true&limit=40").json()["genres"]
+    names = [g["name"] for g in canon]
+    check("canonical genres present", "Drama" in names and "Science Fiction" in names)
+    check(
+        "canonical genres exclude noisy artefacts",
+        not any(n.lower() in ("drama film", "comedy film") or n.lower().endswith(" film") for n in names),
+        str(names[:8]),
+    )
+    showcase = client.get("/api/genres/showcase").json()["genres"]
+    drama = next((g for g in showcase if g["name"] == "Drama"), None)
+    check(
+        "genre showcase exposes counts + 3 poster paths",
+        drama is not None and drama["count"] > 0 and len(drama["posters"]) == 3,
+        str(drama and {k: drama[k] for k in ("name", "count")}),
+    )
 
     print("\n=== 3. Detail page similar items are hybrid recommendations ===")
     # Metropolis (id=2) has an overview but no plot -> must stay ungated now.
@@ -197,16 +264,15 @@ with TestClient(app) as client:
     batch_scores, batch_story, batch_meta, batch_ea = engine.score_batch(probe_idx, 0.60)
     for row, mid in enumerate(probe_ids):
         live = engine.get_similar(mid, limit=10, alpha=0.60, use_cache=False)
-        top_batch = []
-        scores_row = batch_scores[row].copy()
-        k = min(10, scores_row.shape[0])
-        part = np.argpartition(scores_row, -k)[-k:]
-        order = part[np.argsort(-scores_row[part])]
-        for col in order:
-            rec_id = int(engine.v2m[col])
-            if rec_id > 0:
-                top_batch.append((rec_id, float(scores_row[col])))
-        top_batch = top_batch[: len(live)]
+        # Mirror get_similar(): it ranks a wide pool via select_top_k, which
+        # applies soft same-director decay. Raw argpartition would diverge here.
+        pool = max(10, CACHE_POOL)
+        top, top_scores = engine.select_top_k(batch_scores[row], probe_idx[row], pool)
+        top_batch = [
+            (int(engine.v2m[col]), float(sc))
+            for col, sc in zip(top, top_scores)
+            if float(sc) >= 0.0 and int(engine.v2m[col]) > 0
+        ][: len(live)]
         check(
             f"batch top-10 matches live (movie {mid})",
             [rid for rid, _ in top_batch] == [i["id"] for i in live],
@@ -219,6 +285,317 @@ with TestClient(app) as client:
                 f"{top_batch[0][1]} vs {live[0]['score']}",
             )
 
+    print("\n=== 9b. Multi-movie blend / mix endpoint ===")
+    multi_seed_ids = [337876, 323749]
+    blend_res, _ = timed(
+        "multi blend (2 movies, live)",
+        lambda: client.get(
+            f"/api/recommend/multi?ids={multi_seed_ids[0]},{multi_seed_ids[1]}&mode=blend&limit=12&alpha=0.60"
+        ),
+    )
+    check("multi blend status 200", blend_res.status_code == 200, str(blend_res.status_code))
+    blend_payload = blend_res.json()
+    blend_items = blend_payload.get("items", [])
+    check(
+        "blend seeds ordered",
+        [s["id"] for s in blend_payload.get("seeds", [])] == multi_seed_ids,
+        str([s.get("id") for s in blend_payload.get("seeds", [])]),
+    )
+    check("blend mode echoed", blend_payload.get("mode") == "blend")
+    check("blend items present", len(blend_items) > 0, str(len(blend_items)))
+    check(
+        "blend excludes all seed ids",
+        all(item["id"] not in multi_seed_ids for item in blend_items),
+        str([item.get("id") for item in blend_items[:5]]),
+    )
+    check(
+        "blend breakdown matches seed order",
+        all(
+            [b["movie_id"] for b in item.get("breakdown", [])] == multi_seed_ids
+            for item in blend_items
+        ),
+        str(blend_items[0].get("breakdown") if blend_items else None),
+    )
+    check(
+        "blend items carry primary_seed_id",
+        all(item.get("primary_seed_id") in multi_seed_ids for item in blend_items),
+    )
+    check(
+        "blend scores sorted desc",
+        all(
+            blend_items[i]["score"] >= blend_items[i + 1]["score"]
+            for i in range(len(blend_items) - 1)
+        ),
+    )
+
+    mix_res, _ = timed(
+        "multi mix (2 movies, live)",
+        lambda: client.get(
+            f"/api/recommend/multi?ids={multi_seed_ids[0]},{multi_seed_ids[1]}&mode=mix&limit=12&alpha=0.60"
+        ),
+    )
+    check("multi mix status 200", mix_res.status_code == 200, str(mix_res.status_code))
+    mix_payload = mix_res.json()
+    mix_items = mix_payload.get("items", [])
+    check("mix mode echoed", mix_payload.get("mode") == "mix")
+    check(
+        "mix seeds ordered",
+        [s["id"] for s in mix_payload.get("seeds", [])] == multi_seed_ids,
+    )
+    check("mix items present", len(mix_items) > 0, str(len(mix_items)))
+    check(
+        "mix excludes all seed ids",
+        all(item["id"] not in multi_seed_ids for item in mix_items),
+        str([item.get("id") for item in mix_items[:5]]),
+    )
+    check(
+        "mix breakdown matches seed order",
+        all(
+            [b["movie_id"] for b in item.get("breakdown", [])] == multi_seed_ids
+            for item in mix_items
+        ),
+        str(mix_items[0].get("breakdown") if mix_items else None),
+    )
+    check(
+        "mix differs from blend",
+        [i["id"] for i in mix_items] != [i["id"] for i in blend_items]
+        or [i["score"] for i in mix_items] != [i["score"] for i in blend_items],
+    )
+
+    r = client.get("/api/recommend/multi?ids=337876&mode=blend")
+    check(
+        "single-id multi returns same shape",
+        r.status_code == 200
+        and len(r.json().get("seeds", [])) == 1
+        and len(r.json().get("items", [])) > 0,
+        str(r.status_code),
+    )
+    r = client.get("/api/recommend/multi?ids=337876,323749&mode=invalid")
+    check("invalid multi mode returns 422", r.status_code == 422, str(r.status_code))
+    r = client.get("/api/recommend/multi?ids=1,2,3,4,5,6")
+    check("more than 5 ids returns 422", r.status_code == 422, str(r.status_code))
+    r = client.get("/api/recommend/multi?ids=abc,2")
+    check("invalid multi ids return 422", r.status_code == 422, str(r.status_code))
+    r = client.get("/api/recommend/multi?ids=999999998,999999999")
+    check("unknown multi ids return 404", r.status_code == 404, str(r.status_code))
+
+    print("\n=== 9c. Story prompt parser & endpoint ===")
+    p_neg = story_engine.parse_prompt("یه فیلم علمی تخیلی که ترسناک نباشه")
+    check(
+        "Persian negation strips horror",
+        "Horror" in p_neg["exclude_genres"] and "ترسناک" not in p_neg["clean_story_query"],
+        str(p_neg["exclude_genres"]),
+    )
+    p_neg_en = story_engine.parse_prompt("A tense thriller, not horror")
+    check(
+        "English negation strips horror",
+        "Horror" in p_neg_en["exclude_genres"]
+        and "Thriller" in p_neg_en["genres"]
+        and "horror" not in p_neg_en["clean_story_query"].lower(),
+        str(p_neg_en["exclude_genres"]),
+    )
+    p_decade = story_engine.parse_prompt("یه فیلم دهه ۹۰")
+    check(
+        "Persian decade parsed as 1990-1999",
+        p_decade["year_min"] == 1990
+        and p_decade["year_max"] == 1999
+        and any(c["key"] == "year_min:1990" for c in p_decade["chips"])
+        and any(c["key"] == "year_max:1999" for c in p_decade["chips"]),
+        f"{p_decade['year_min']}..{p_decade['year_max']}",
+    )
+    p_after = story_engine.parse_prompt("A space movie after 2015")
+    check("after 2015 parsed as year_min", p_after["year_min"] == 2015, str(p_after["year_min"]))
+    p_lang = story_engine.parse_prompt("یه فیلم معمایی کره‌ای")
+    check(
+        "Korean language parsed",
+        "ko" in p_lang["languages"] and any(c["key"] == "lang:ko" for c in p_lang["chips"]),
+        str(p_lang["languages"]),
+    )
+    p_anchor = story_engine.parse_prompt("شبیه Inception")
+    check(
+        "Persian cue + Inception anchor detected",
+        any(a["id"] == 337876 and a["title"] == "Inception" for a in p_anchor["anchors"])
+        and "Inception" not in p_anchor["clean_story_query"]
+        and any(c["key"] == "anchor:337876" for c in p_anchor["chips"]),
+        str(p_anchor["anchors"]),
+    )
+    p_false = story_engine.parse_prompt("her journey through space")
+    check(
+        "no false positive anchor on common words",
+        p_false["anchors"] == [] and len(p_false["chips"]) == 1,
+        str(p_false["anchors"]),
+    )
+    p_intent = story_engine.parse_prompt("یه فیلم کوتاه زیر ۹۰ دقیقه ناشناخته")
+    check(
+        "short film + hidden gem intents parsed",
+        p_intent["allow_shorts"] is True
+        and p_intent["max_duration"] is not None
+        and p_intent["intent"] == "hidden_gem",
+        f"{p_intent['max_duration']}/{p_intent['intent']}",
+    )
+
+    inc_idx = engine.index_for_movie_id(337876)
+    par_idx = engine.index_for_movie_id(356112)
+    dummy_inc = np.asarray(engine.overview[inc_idx], dtype=np.float32)
+    dummy_par = np.asarray(engine.overview[par_idx], dtype=np.float32)
+
+    def dummy_encode(text):
+        if "کره" in text or "Parasite" in text:
+            return dummy_par
+        return dummy_inc
+
+    story_engine.encode_fn = dummy_encode
+    try:
+        story_res, _ = timed(
+            "story POST (dummy encoder, live retrieval)",
+            lambda: client.post(
+                "/api/recommend/story",
+                json={
+                    "prompt": "A tense heist story that goes wrong, not horror, after 2015",
+                    "limit": 8,
+                },
+            ),
+        )
+        check("story POST status 200", story_res.status_code == 200, str(story_res.status_code))
+        story_payload = story_res.json()
+        story_chips = story_payload.get("parsed", {}).get("chips", [])
+        story_items = story_payload.get("items", [])
+        check(
+            "story parsed chips have valid shape",
+            isinstance(story_chips, list)
+            and len(story_chips) > 0
+            and all(
+                isinstance(c.get("key"), str)
+                and bool(c.get("key"))
+                and isinstance(c.get("type"), str)
+                and isinstance(c.get("label"), str)
+                and isinstance(c.get("disabled"), bool)
+                for c in story_chips
+            ),
+            str(story_chips),
+        )
+        check("story items non-empty", len(story_items) > 0, str(len(story_items)))
+        check(
+            "story chip keys include exclusion, year and story",
+            any(c["key"] == "exclude_genre:Horror" for c in story_chips)
+            and any(c["key"] == "year_min:2015" for c in story_chips)
+            and any(c["key"] == "story" for c in story_chips),
+            str([c["key"] for c in story_chips]),
+        )
+        check(
+            "story timing keys present",
+            set(story_payload.get("timing_ms", {}).keys())
+            == {"parse", "encode", "retrieve", "total"},
+            str(story_payload.get("timing_ms")),
+        )
+        check(
+            "story items carry card + match fields",
+            all(
+                item.get("id")
+                and item.get("title")
+                and "score" in item
+                and "story_sim" in item
+                and isinstance(item.get("lexical_hit"), bool)
+                and isinstance(item.get("match_reasons"), list)
+                and len(item["match_reasons"]) > 0
+                for item in story_items
+            ),
+        )
+        check(
+            "story excludes negated genre and honors year bound",
+            all(
+                "horror" not in {g.strip().lower() for g in str(item.get("genre") or "").split(",")}
+                and (item.get("year") or 0) >= 2015
+                for item in story_items
+            ),
+            str([(item.get("title"), item.get("year"), item.get("genre")) for item in story_items[:3]]),
+        )
+
+        r_anchor = client.post(
+            "/api/recommend/story",
+            json={"prompt": "شبیه Inception", "limit": 6},
+        )
+        anchor_payload = r_anchor.json()
+        check("story anchor status 200", r_anchor.status_code == 200, str(r_anchor.status_code))
+        check(
+            "story excludes anchor movie and exposes anchor chip",
+            any(c["key"] == "anchor:337876" for c in anchor_payload["parsed"]["chips"])
+            and len(anchor_payload["items"]) > 0
+            and all(item["id"] != 337876 for item in anchor_payload["items"]),
+            str([item.get("title") for item in anchor_payload["items"][:3]]),
+        )
+
+        r_neg = client.post(
+            "/api/recommend/story",
+            json={"prompt": "A frightening story, not horror", "limit": 6},
+        )
+        neg_items = r_neg.json().get("items", [])
+        check(
+            "story endpoint excludes negated genre",
+            r_neg.status_code == 200
+            and len(neg_items) > 0
+            and all(
+                "horror" not in {g.strip().lower() for g in str(item.get("genre") or "").split(",")}
+                for item in neg_items
+            ),
+            str([item.get("title") for item in neg_items[:3]]),
+        )
+
+        r_year = client.post(
+            "/api/recommend/story",
+            json={"prompt": "A dream heist story before 1960", "limit": 5},
+        )
+        year_items = r_year.json().get("items", [])
+        r_year_off = client.post(
+            "/api/recommend/story",
+            json={
+                "prompt": "A dream heist story before 1960",
+                "limit": 5,
+                "disabled_constraints": ["year_max:1960"],
+            },
+        )
+        year_off_payload = r_year_off.json()
+        year_off_chips = {
+            c["key"]: c for c in year_off_payload.get("parsed", {}).get("chips", [])
+        }
+        year_off_items = year_off_payload.get("items", [])
+        check(
+            "story year filter enforced",
+            r_year.status_code == 200
+            and len(year_items) > 0
+            and all((item.get("year") or 0) <= 1960 for item in year_items),
+            str([(item.get("title"), item.get("year")) for item in year_items[:3]]),
+        )
+        check(
+            "disabled_constraints flags chip and relaxes filter",
+            r_year_off.status_code == 200
+            and year_off_chips.get("year_max:1960", {}).get("disabled") is True
+            and len(year_off_items) > 0
+            and any((item.get("year") or 0) > 1960 for item in year_off_items),
+            str([(item.get("title"), item.get("year")) for item in year_off_items[:3]]),
+        )
+
+        r_empty = client.post("/api/recommend/story", json={"prompt": "   "})
+        check("story empty prompt rejected", r_empty.status_code == 422, str(r_empty.status_code))
+        r_long = client.post("/api/recommend/story", json={"prompt": "x" * 1001})
+        check("story long prompt rejected", r_long.status_code == 422, str(r_long.status_code))
+        r_limit = client.post(
+            "/api/recommend/story", json={"prompt": "space story", "limit": 31}
+        )
+        check("story limit out of range rejected", r_limit.status_code == 422, str(r_limit.status_code))
+    finally:
+        story_engine.encode_fn = None
+
+    story_page = client.get("/story")
+    check(
+        "GET /story serves SPA with story shell",
+        story_page.status_code == 200
+        and "CineVault" in story_page.text
+        and "story.css" in story_page.text
+        and 'id="story-view"' in story_page.text,
+        str(story_page.status_code),
+    )
+
     print("\n=== 10. Limits / validation / SPA routes ===")
     r = client.get("/api/movies/2/similar?limit=50")
     check("limit clamped or rejected", r.status_code == 422 or len(r.json().get("items", [])) <= 30)
@@ -227,7 +604,7 @@ with TestClient(app) as client:
     r = client.get("/api/movies/999999999/similar")
     check("unknown movie returns 404", r.status_code == 404)
 
-    for path in ["/", "/movie/2", "/recommend", "/recommend/2"]:
+    for path in ["/", "/movie/2", "/recommend", "/recommend/2", "/genres", "/genres/Drama", "/genres/Science%20Fiction"]:
         rr = client.get(path)
         check(f"{path} serves SPA", rr.status_code == 200 and "CineVault" in rr.text)
 

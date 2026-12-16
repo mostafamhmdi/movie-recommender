@@ -360,14 +360,19 @@ class RecommenderEngine:
         return float(self.story_weight(idx, float(alpha)))
 
     def score_batch(
-        self, indices: np.ndarray, alpha: float = DEFAULT_ALPHA
+        self,
+        indices: np.ndarray,
+        alpha: float = DEFAULT_ALPHA,
+        apply_quality: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score a batch of query vectors against the whole catalogue.
 
         Returns ``(scores, s_story, s_meta, eff_alpha)`` where ``scores``,
         ``s_story`` and ``s_meta`` are ``(B, N)`` float32 and ``eff_alpha`` is
         ``(B,)``. Both ``get_similar`` and ``precompute_recs.py`` call this so
-        single-query and batched results are numerically identical.
+        single-query and batched results are numerically identical. When
+        ``apply_quality`` is False, the raw hybrid score is returned before the
+        quality multiplier is applied.
         """
         assert (
             self.overview is not None
@@ -434,9 +439,9 @@ class RecommenderEngine:
         s_meta = (self.meta[idx_arr] @ self.meta.T).toarray().astype(np.float32, copy=False)
 
         eff_alpha = np.where(has_ov_q | has_pl_q, alpha, 0.0).astype(np.float32)
-        scores = (
-            eff_alpha[:, None] * s_story + (1.0 - eff_alpha)[:, None] * s_meta
-        ) * self.qm[None, :]
+        scores = eff_alpha[:, None] * s_story + (1.0 - eff_alpha)[:, None] * s_meta
+        if apply_quality:
+            scores = scores * self.qm[None, :]
 
         # 4. Masking: self, invalid rows, feature-film duration guard
         scores[np.arange(b), idx_arr] = -1.0
@@ -631,6 +636,190 @@ class RecommenderEngine:
             self._write_cache(movie_id, items)
 
         return items[:limit]
+
+    def get_similar_multi(
+        self,
+        movie_ids: list[int],
+        mode: str = "blend",
+        limit: int = 12,
+        alpha: float = DEFAULT_ALPHA,
+    ) -> dict[str, Any]:
+        """Multi-seed hybrid recommendations ("blend" intersection or "mix" union)."""
+        if mode not in ("blend", "mix"):
+            mode = "blend"
+        limit = max(1, min(int(limit), 30))
+        alpha = float(min(1.0, max(0.0, alpha)))
+
+        cleaned_ids: list[int] = []
+        seen: set[int] = set()
+        for raw_id in movie_ids or []:
+            try:
+                mid = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if mid <= 0 or mid in seen:
+                continue
+            seen.add(mid)
+            cleaned_ids.append(mid)
+        cleaned_ids = cleaned_ids[:5]
+
+        empty = {"seeds": [], "mode": mode, "alpha": round(alpha, 4), "items": []}
+        if not self.ready or not cleaned_ids:
+            return empty
+
+        seed_summaries: list[dict[str, Any]] = []
+        seed_valid: list[tuple[int, int]] = []
+        for mid in cleaned_ids:
+            idx = self.index_for_movie_id(mid)
+            if idx is None:
+                continue
+            summary = self.get_movie_summary(mid)
+            if summary is None:
+                continue
+            seed_valid.append((mid, idx))
+            seed_summaries.append(summary)
+
+        if not seed_valid:
+            return empty
+
+        seed_ids = [mid for mid, _ in seed_valid]
+        qidx = np.array([idx for _, idx in seed_valid], dtype=np.int64)
+        k = len(seed_ids)
+        assert (
+            self.overview is not None
+            and self.qm is not None
+            and self.durations is not None
+            and self.v2m is not None
+        )
+        n = self.overview.shape[0]
+
+        raw_scores, s_story, s_meta, _eff_alpha = self.score_batch(
+            qidx, alpha=alpha, apply_quality=False
+        )
+
+        excluded = np.zeros(n, dtype=bool)
+        excluded[qidx] = True
+        if self._invalid_mask is not None:
+            excluded |= self._invalid_mask
+        q_durations = self.durations[qidx]
+        known = q_durations > 0
+        known_count = int(known.sum())
+        if (
+            known_count > 0
+            and self._short_indices is not None
+            and self._short_indices.size
+        ):
+            feature_count = int((q_durations[known] >= FEATURE_MIN_MINUTES).sum())
+            if feature_count * 2 >= known_count:
+                excluded[self._short_indices] = True
+
+        raw = np.asarray(raw_scores, dtype=np.float32).copy()
+        raw[:, excluded] = 0.0
+        norm_rows = np.zeros_like(raw, dtype=np.float32)
+        for r in range(k):
+            row_max = float(raw[r].max()) if n else 0.0
+            if row_max > 1e-6:
+                np.clip(raw[r] / row_max, 0.0, 1.0, out=norm_rows[r])
+
+        if mode == "blend":
+            eps = 0.02
+            agg = np.exp(np.mean(np.log(norm_rows + eps), axis=0)) - eps
+            np.clip(agg, 0.0, 1.0, out=agg)
+        else:
+            agg = 0.70 * norm_rows.max(axis=0) + 0.30 * norm_rows.mean(axis=0)
+
+        final_scores = (agg * self.qm).astype(np.float32, copy=False).copy()
+        final_scores[excluded] = -1.0
+
+        wide_k = min(max(limit * 4, 80), n)
+        cand_idx = self._top_k(final_scores, wide_k)
+        cand_scores = final_scores[cand_idx].astype(np.float32, copy=True)
+
+        input_dirs: set[int] = set()
+        if self._primary_dir_ids is not None:
+            for qi in qidx:
+                q_pos = int(qi)
+                if 0 <= q_pos < self._primary_dir_ids.shape[0]:
+                    d = int(self._primary_dir_ids[q_pos])
+                    if d >= 0:
+                        input_dirs.add(d)
+
+        if input_dirs and self._primary_dir_ids is not None:
+            dir_seen: dict[int, int] = {}
+            for pos in range(cand_idx.shape[0]):
+                if cand_scores[pos] < 0.0:
+                    break
+                d = int(self._primary_dir_ids[cand_idx[pos]])
+                if d in input_dirs:
+                    dir_seen[d] = dir_seen.get(d, 0) + 1
+                    if dir_seen[d] > 2:
+                        cand_scores[pos] *= np.float32(SAME_DIRECTOR_DECAY)
+
+        order = np.argsort(-cand_scores, kind="mergesort")[:limit]
+        top = cand_idx[order]
+        top_scores = cand_scores[order]
+
+        ids = [
+            int(self.v2m[i])
+            for i, sc in zip(top, top_scores)
+            if float(sc) >= 0.0 and int(self.v2m[i]) > 0
+        ]
+        lookup = self._hydrate(ids)
+
+        items: list[dict[str, Any]] = []
+        for i, sc in zip(top, top_scores):
+            if float(sc) < 0.0:
+                continue
+            mid = int(self.v2m[i])
+            if mid <= 0:
+                continue
+            row = lookup.get(mid)
+            if row is None:
+                continue
+            col = int(i)
+            norm_col = norm_rows[:, col]
+            best_r = int(np.argmax(norm_col))
+            if mode == "blend":
+                story_val = float(np.mean(s_story[:, col]))
+                meta_val = float(np.mean(s_meta[:, col]))
+            else:
+                story_val = float(s_story[best_r, col])
+                meta_val = float(s_meta[best_r, col])
+            breakdown = [
+                {
+                    "movie_id": int(seed_ids[r]),
+                    "title": seed_summaries[r].get("title"),
+                    "score": _round(float(norm_rows[r, col]), 4),
+                }
+                for r in range(k)
+            ]
+            item = {
+                "id": row["id"],
+                "title": row["title"],
+                "year": row["year"],
+                "genre": row["genre"],
+                "director": row["director"],
+                "cast": row["cast"],
+                "poster_path": row["poster_path"],
+                "imdb_rating": _round(row["imdb_rating"], 1),
+                "imdb_voting": row["imdb_voting"],
+                "overview": row["overview"],
+                "duration": int(self.durations[i]) if self.durations[i] > 0 else None,
+                "score": _round(float(sc)),
+                "story_sim": _round(story_val),
+                "meta_sim": _round(meta_val),
+                "rank": len(items) + 1,
+                "breakdown": breakdown,
+                "primary_seed_id": int(seed_ids[best_r]),
+            }
+            items.append(item)
+
+        return {
+            "seeds": seed_summaries,
+            "mode": mode,
+            "alpha": round(alpha, 4),
+            "items": items,
+        }
 
     def search_by_vector(self, query_vec: np.ndarray, limit: int = 24) -> list[dict[str, Any]]:
         """Phase-2 hook: nearest films for an arbitrary overview embedding."""

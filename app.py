@@ -9,8 +9,10 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from recommender import DEFAULT_ALPHA, engine
+from story_search import StoryModelError, StorySearchEngine
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 LOG = logging.getLogger("cinevault.app")
@@ -20,6 +22,15 @@ DB_PATH = os.path.join(BASE_DIR, "movies.db")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 _db_meta: dict[str, int] = {"max_id": 0, "total_movies": 0}
+
+# Lazy: constructing the engine never loads the Qwen weights.
+story_engine = StorySearchEngine(engine)
+
+
+class StoryRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=1000)
+    limit: int = Field(default=16, ge=1, le=30)
+    disabled_constraints: list[str] = Field(default_factory=list)
 
 
 @contextmanager
@@ -99,6 +110,88 @@ CARD_COLS = """
     m.imdb_voting, m.popularity, m.duration, m.language, m.genre, m.director
 """
 
+# Curated spotlight thresholds. These keep editorial spotlights recognisable and
+# visually rich without touching the recommender's scoring rules.
+SPOTLIGHT_MIN_RATING = 7.4
+SPOTLIGHT_MIN_VOTES = 25000
+
+# Canonical primary genres surfaced by the Genres hub. The second value is the
+# exact name stored in `genres.name`; the movie archive also contains noisy
+# Wikipedia artefacts ("drama film", "comedy film", "film based on a novel")
+# which are deliberately excluded from this curated list.
+PRIMARY_GENRE_PAIRS: tuple[tuple[str, str], ...] = (
+    ("Action", "Action"),
+    ("Adventure", "Adventure"),
+    ("Animation", "Animation"),
+    ("Biography", "Biography"),
+    ("Comedy", "Comedy"),
+    ("Crime", "Crime"),
+    ("Documentary", "Documentary"),
+    ("Drama", "Drama"),
+    ("Family", "Family"),
+    ("Fantasy", "Fantasy"),
+    ("Film Noir", "film noir"),
+    ("History", "History"),
+    ("Horror", "Horror"),
+    ("Music", "Music"),
+    ("Musical", "Musical"),
+    ("Mystery", "Mystery"),
+    ("Romance", "Romance"),
+    ("Science Fiction", "Science Fiction"),
+    ("Sport", "Sport"),
+    ("Thriller", "Thriller"),
+    ("TV Movie", "TV Movie"),
+    ("War", "War"),
+    ("Western", "Western"),
+)
+
+_quality_pool_cache: dict[tuple[float, int, bool, bool], list[int]] = {}
+_genre_showcase_cache: dict[str, Any] = {"stamp": None, "payload": None}
+
+
+def _db_stamp() -> tuple[float, int]:
+    try:
+        stat = os.stat(DB_PATH)
+        return (stat.st_mtime, stat.st_size)
+    except OSError:
+        return (0.0, 0)
+
+
+def _quality_pool(
+    min_rating: float,
+    min_votes: int,
+    require_poster: bool = False,
+    require_overview: bool = False,
+) -> list[int]:
+    """Cached id pool for curated / acclaimed random sampling."""
+    key = (round(float(min_rating), 2), int(min_votes), bool(require_poster), bool(require_overview))
+    cached = _quality_pool_cache.get(key)
+    if cached is not None:
+        return cached
+
+    wheres = ["COALESCE(m.imdb_rating, 0) >= ?", "COALESCE(m.imdb_voting, 0) >= ?"]
+    params: list[Any] = [key[0], key[1]]
+    if require_poster:
+        wheres.append("m.poster_path IS NOT NULL AND m.poster_path <> ''")
+    if require_overview:
+        wheres.append("m.overview IS NOT NULL AND m.overview <> ''")
+    sql = f"SELECT m.id FROM movies m WHERE {' AND '.join(wheres)}"
+
+    with get_db() as conn:
+        ids = [int(r["id"]) for r in conn.execute(sql, params).fetchall()]
+    _quality_pool_cache[key] = ids
+    return ids
+
+
+def _card_rows_by_ids(conn: sqlite3.Connection, ids: list[int]) -> list[sqlite3.Row]:
+    if not ids:
+        return []
+    placeholders = ",".join("?" for _ in ids)
+    return conn.execute(
+        f"SELECT {CARD_COLS} FROM movies m WHERE m.id IN ({placeholders})",
+        ids,
+    ).fetchall()
+
 
 def _fallback_similar(conn: sqlite3.Connection, movie_id: int, limit: int = 12) -> list[dict[str, Any]]:
     """Legacy genre/director similarity used when the vector store is unavailable."""
@@ -173,12 +266,29 @@ def health():
         "max_id": max_id,
         "total_movies": total,
         "recommender": engine.status(),
+        "story_search": story_engine.status(),
     }
 
 
 @app.get("/api/genres")
-def list_genres(limit: int = Query(default=40, ge=1, le=500)):
+def list_genres(
+    limit: int = Query(default=40, ge=1, le=500),
+    canonical: bool = Query(default=False),
+):
     with get_db() as conn:
+        if canonical:
+            curated: list[dict[str, Any]] = []
+            for display, db_name in PRIMARY_GENRE_PAIRS:
+                row = conn.execute(
+                    "SELECT movie_count FROM genres WHERE name = ?", (db_name,)
+                ).fetchone()
+                if row is not None:
+                    curated.append(
+                        {"name": display, "db_name": db_name, "count": row["movie_count"]}
+                    )
+            curated.sort(key=lambda item: item["count"], reverse=True)
+            return {"genres": curated[:limit]}
+
         rows = conn.execute(
             """
             SELECT name, movie_count
@@ -191,6 +301,89 @@ def list_genres(limit: int = Query(default=40, ge=1, le=500)):
     return {
         "genres": [{"name": r["name"], "count": r["movie_count"]} for r in rows]
     }
+
+
+@app.get("/api/genres/showcase")
+def genres_showcase(limit: int = Query(default=40, ge=1, le=64)):
+    """Curated primary genres with counts and 3 top-rated poster paths each."""
+    stamp = _db_stamp()
+    if _genre_showcase_cache["stamp"] == stamp and _genre_showcase_cache["payload"] is not None:
+        payload = _genre_showcase_cache["payload"]
+        return {"genres": payload[:limit]}
+
+    items: list[dict[str, Any]] = []
+    with get_db() as conn:
+        for display, db_name in PRIMARY_GENRE_PAIRS:
+            row = conn.execute(
+                "SELECT id, movie_count FROM genres WHERE name = ?", (db_name,)
+            ).fetchone()
+            if row is None:
+                continue
+            poster_rows = conn.execute(
+                """
+                SELECT m.poster_path
+                FROM movie_genres mg
+                JOIN movies m ON m.id = mg.movie_id
+                WHERE mg.genre_id = ?
+                  AND m.poster_path IS NOT NULL
+                  AND m.poster_path <> ''
+                ORDER BY COALESCE(m.imdb_rating, 0) DESC,
+                         COALESCE(m.imdb_voting, 0) DESC
+                LIMIT 3
+                """,
+                (row["id"],),
+            ).fetchall()
+            items.append(
+                {
+                    "name": display,
+                    "db_name": db_name,
+                    "count": row["movie_count"],
+                    "posters": [r["poster_path"] for r in poster_rows],
+                }
+            )
+
+    items.sort(key=lambda item: item["count"], reverse=True)
+    _genre_showcase_cache["stamp"] = stamp
+    _genre_showcase_cache["payload"] = items
+    return {"genres": items[:limit]}
+
+
+@app.get("/api/search/suggest")
+def search_suggest(
+    q: str = Query(..., min_length=1, max_length=160),
+    limit: int = Query(default=8, ge=1, le=20),
+):
+    """Fast live-autocomplete: iconic exact/prefix title matches float to the top."""
+    raw = q.strip()
+    tokens = re.findall(r"[^\s\"*()^:\-]+", raw)
+    if not tokens:
+        return {"items": [], "query": raw}
+
+    fts_query = " ".join(f'"{t}"*' for t in tokens[:8])
+    needle = raw.lower()
+    with get_db() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {CARD_COLS}
+            FROM movies_fts
+            JOIN movies m ON m.id = movies_fts.rowid
+            WHERE movies_fts MATCH ?
+            ORDER BY (
+                COALESCE(m.imdb_voting, 0) * 1.0
+                + CASE
+                    WHEN lower(m.title) = ? THEN 600000
+                    WHEN lower(m.title) LIKE ? THEN 250000
+                    WHEN lower(m.title) LIKE ? THEN 80000
+                    ELSE 0
+                  END
+            ) DESC,
+            COALESCE(m.popularity, 0) DESC,
+            COALESCE(m.imdb_rating, 0) DESC
+            LIMIT ?
+            """,
+            (fts_query, needle, f"{needle}%", f"%{needle}%", limit),
+        ).fetchall()
+    return {"items": [row_to_card(r) for r in rows], "query": raw}
 
 
 @app.get("/api/languages")
@@ -213,7 +406,32 @@ def list_languages(limit: int = Query(default=30, ge=1, le=200)):
 
 
 @app.get("/api/movies/random")
-def random_movies(limit: int = Query(default=24, ge=1, le=60)):
+def random_movies(
+    limit: int = Query(default=24, ge=1, le=60),
+    acclaimed: bool = Query(default=False),
+    min_rating: float | None = Query(default=None, ge=0.0, le=10.0),
+    min_votes: int | None = Query(default=None, ge=0),
+    require_poster: bool = Query(default=False),
+):
+    # Curated path: sample from a cached pool of acclaimed films. Defaults stay
+    # untouched for backward compatibility (test_api.py relies on them).
+    if acclaimed or min_rating is not None or min_votes is not None:
+        rating_floor = float(min_rating) if min_rating is not None else float(SPOTLIGHT_MIN_RATING)
+        votes_floor = int(min_votes) if min_votes is not None else int(SPOTLIGHT_MIN_VOTES)
+        if acclaimed and min_rating is None:
+            rating_floor = max(rating_floor, SPOTLIGHT_MIN_RATING)
+        if acclaimed and min_votes is None:
+            votes_floor = max(votes_floor, SPOTLIGHT_MIN_VOTES)
+
+        pool = _quality_pool(rating_floor, votes_floor, require_poster=require_poster)
+        if not pool:
+            return {"items": []}
+        picked_ids = random.sample(pool, min(limit, len(pool)))
+        with get_db() as conn:
+            by_id = {r["id"]: r for r in _card_rows_by_ids(conn, picked_ids)}
+        rows = [by_id[i] for i in picked_ids if i in by_id]
+        return {"items": [row_to_card(r) for r in rows]}
+
     with get_db() as conn:
         max_id, _ = ensure_meta(conn)
         if max_id == 0:
@@ -243,6 +461,36 @@ def random_movies(limit: int = Query(default=24, ge=1, le=60)):
     return {"items": [row_to_card(r) for r in picked]}
 
 
+@app.get("/api/movies/spotlight")
+def movie_spotlight(exclude: int | None = Query(default=None, ge=1)):
+    """Random acclaimed film with a poster + overview for the editorial hero."""
+    pool = _quality_pool(
+        SPOTLIGHT_MIN_RATING,
+        SPOTLIGHT_MIN_VOTES,
+        require_poster=True,
+        require_overview=True,
+    )
+    if not pool:
+        raise HTTPException(status_code=404, detail="No spotlight movies available")
+
+    candidates = [mid for mid in pool if mid != exclude] or pool
+    movie_id = random.choice(candidates)
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT id, poster_path, title, year, language, genre, duration,
+                   imdb_rating, imdb_voting, popularity, country, director,
+                   overview, tagline
+            FROM movies
+            WHERE id = ?
+            """,
+            (movie_id,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Spotlight movie not found")
+    return dict(row)
+
+
 @app.get("/api/movies")
 def search_movies(
     q: str | None = Query(default=None),
@@ -252,6 +500,7 @@ def search_movies(
     year_max: int | None = Query(default=None, ge=1870, le=2035),
     rating_min: float | None = Query(default=None, ge=0.0, le=10.0),
     min_votes: int | None = Query(default=None, ge=0),
+    max_votes: int | None = Query(default=None, ge=0),
     language: str | None = Query(default=None),
     country: str | None = Query(default=None),
     sort: str = Query(default="popularity"),
@@ -299,6 +548,9 @@ def search_movies(
     if min_votes is not None:
         wheres.append("m.imdb_voting >= ?")
         params.append(min_votes)
+    if max_votes is not None:
+        wheres.append("m.imdb_voting <= ?")
+        params.append(max_votes)
     if language and language.strip():
         wheres.append("m.language = ?")
         params.append(language.strip())
@@ -314,6 +566,11 @@ def search_movies(
         "rating": "COALESCE(m.imdb_rating, 0) DESC, COALESCE(m.imdb_voting, 0) DESC",
         "votes": "COALESCE(m.imdb_voting, 0) DESC, COALESCE(m.imdb_rating, 0) DESC",
         "year": "COALESCE(m.year, 0) DESC, COALESCE(m.popularity, 0) DESC",
+        "hidden": (
+            "(COALESCE(m.imdb_rating, 0) * COALESCE(m.imdb_rating, 0)) "
+            "/ (1.0 + COALESCE(m.popularity, 0) / 12.0) DESC, "
+            "COALESCE(m.imdb_voting, 0) DESC"
+        ),
         "random": "RANDOM()",
     }
     order_sql = sort_map.get(sort, sort_map["popularity"])
@@ -391,6 +648,74 @@ def similar_movies(
     }
 
 
+@app.get("/api/recommend/multi")
+def recommend_multi(
+    ids: str = Query(..., description="Comma-separated movie IDs (1 to 5)"),
+    mode: str = Query(default="blend"),
+    limit: int = Query(default=12, ge=1, le=30),
+    alpha: float = Query(default=DEFAULT_ALPHA, ge=0.0, le=1.0),
+):
+    if mode not in ("blend", "mix"):
+        raise HTTPException(status_code=422, detail="mode must be 'blend' or 'mix'")
+
+    raw_parts = [part.strip() for part in str(ids).split(",") if part.strip()]
+    if not raw_parts or len(raw_parts) > 5:
+        raise HTTPException(status_code=422, detail="ids must contain 1 to 5 movie IDs")
+
+    parsed: list[int] = []
+    for part in raw_parts:
+        try:
+            movie_id = int(part)
+        except ValueError:
+            raise HTTPException(status_code=422, detail=f"Invalid movie id: {part}")
+        if movie_id <= 0:
+            raise HTTPException(status_code=422, detail=f"Invalid movie id: {part}")
+        parsed.append(movie_id)
+
+    requested: list[int] = []
+    seen: set[int] = set()
+    for mid in parsed:
+        if mid not in seen:
+            seen.add(mid)
+            requested.append(mid)
+    if len(requested) > 5:
+        raise HTTPException(status_code=422, detail="ids must contain 1 to 5 movie IDs")
+
+    with get_db() as conn:
+        placeholders = ",".join("?" for _ in requested)
+        existing = conn.execute(
+            f"SELECT id FROM movies WHERE id IN ({placeholders})",
+            requested,
+        ).fetchall()
+    if not existing:
+        raise HTTPException(status_code=404, detail="Movie not found")
+
+    if not engine.ready:
+        raise HTTPException(status_code=503, detail="Recommender not ready")
+
+    return engine.get_similar_multi(requested, mode=mode, limit=limit, alpha=alpha)
+
+
+@app.post("/api/recommend/story")
+def recommend_story(payload: StoryRequest):
+    if not payload.prompt.strip():
+        raise HTTPException(status_code=422, detail="prompt must not be empty")
+    if not engine.ready:
+        raise HTTPException(status_code=503, detail="Recommender not ready")
+    try:
+        return story_engine.search(
+            payload.prompt,
+            limit=payload.limit,
+            disabled_constraints=payload.disabled_constraints,
+        )
+    except StoryModelError as exc:
+        LOG.warning("Story search unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Story search model unavailable: {exc}",
+        )
+
+
 @app.get("/api/movies/{movie_id}")
 def get_movie_detail(movie_id: int):
     with get_db() as conn:
@@ -427,12 +752,27 @@ if os.path.isdir(STATIC_DIR):
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+def _serve_index() -> FileResponse:
+    index_path = os.path.join(STATIC_DIR, "index.html")
+    if not os.path.exists(index_path):
+        raise HTTPException(status_code=404, detail="Frontend not found in static/index.html")
+    return FileResponse(index_path)
+
+
 @app.get("/")
 @app.get("/movie/{movie_id}")
 @app.get("/recommend")
 @app.get("/recommend/{movie_id}")
 def serve_spa(movie_id: int | None = None):
-    index_path = os.path.join(STATIC_DIR, "index.html")
-    if not os.path.exists(index_path):
-        raise HTTPException(status_code=404, detail="Frontend not found in static/index.html")
-    return FileResponse(index_path)
+    return _serve_index()
+
+
+@app.get("/genres")
+@app.get("/genres/{genre_name}")
+def serve_genres_spa(genre_name: str | None = None):
+    return _serve_index()
+
+
+@app.get("/story")
+def serve_story_spa():
+    return _serve_index()
