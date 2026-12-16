@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from recommender import DEFAULT_ALPHA, engine
+from mood_tree import MoodNodeNotFound, MoodTreeEngine, MoodVectorsUnavailable
 from story_search import StoryModelError, StorySearchEngine
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -25,6 +26,8 @@ _db_meta: dict[str, int] = {"max_id": 0, "total_movies": 0}
 
 # Lazy: constructing the engine never loads the Qwen weights.
 story_engine = StorySearchEngine(engine)
+# Loads the tiny precomputed mood vector JSON at startup (zero Qwen at runtime).
+mood_engine = MoodTreeEngine(engine)
 
 
 class StoryRequest(BaseModel):
@@ -62,6 +65,7 @@ def load_metadata() -> None:
 async def lifespan(_app: FastAPI):
     load_metadata()
     engine.load()
+    mood_engine.warm_meta()
     yield
 
 
@@ -326,8 +330,10 @@ def genres_showcase(limit: int = Query(default=40, ge=1, le=64)):
                 JOIN movies m ON m.id = mg.movie_id
                 WHERE mg.genre_id = ?
                   AND m.poster_path IS NOT NULL
-                  AND m.poster_path <> ''
-                ORDER BY COALESCE(m.imdb_rating, 0) DESC,
+                  AND TRIM(m.poster_path) != ''
+                ORDER BY (COALESCE(m.imdb_voting, 0) >= 25000) DESC,
+                         (COALESCE(m.imdb_rating, 0) >= 7.0) DESC,
+                         COALESCE(m.popularity, 0) DESC,
                          COALESCE(m.imdb_voting, 0) DESC
                 LIMIT 3
                 """,
@@ -654,6 +660,8 @@ def recommend_multi(
     mode: str = Query(default="blend"),
     limit: int = Query(default=12, ge=1, le=30),
     alpha: float = Query(default=DEFAULT_ALPHA, ge=0.0, le=1.0),
+    exclude_ids: str = Query(default="", description="Comma-separated negative movie IDs (0 to 3)"),
+    neg_weight: float = Query(default=0.35, ge=0.0, le=0.8),
 ):
     if mode not in ("blend", "mix"):
         raise HTTPException(status_code=422, detail="mode must be 'blend' or 'mix'")
@@ -681,6 +689,24 @@ def recommend_multi(
     if len(requested) > 5:
         raise HTTPException(status_code=422, detail="ids must contain 1 to 5 movie IDs")
 
+    raw_exclude = [part.strip() for part in str(exclude_ids or "").split(",") if part.strip()]
+    if len(raw_exclude) > 3:
+        raise HTTPException(status_code=422, detail="exclude_ids must contain at most 3 movie IDs")
+    exclude_requested: list[int] = []
+    seen_exclude: set[int] = set()
+    for part in raw_exclude:
+        try:
+            neg_id = int(part)
+        except ValueError:
+            raise HTTPException(status_code=422, detail=f"Invalid exclude movie id: {part}")
+        if neg_id <= 0:
+            raise HTTPException(status_code=422, detail=f"Invalid exclude movie id: {part}")
+        if neg_id not in seen_exclude:
+            seen_exclude.add(neg_id)
+            exclude_requested.append(neg_id)
+    if len(exclude_requested) > 3:
+        raise HTTPException(status_code=422, detail="exclude_ids must contain at most 3 movie IDs")
+
     with get_db() as conn:
         placeholders = ",".join("?" for _ in requested)
         existing = conn.execute(
@@ -693,7 +719,41 @@ def recommend_multi(
     if not engine.ready:
         raise HTTPException(status_code=503, detail="Recommender not ready")
 
-    return engine.get_similar_multi(requested, mode=mode, limit=limit, alpha=alpha)
+    return engine.get_similar_multi(
+        requested,
+        mode=mode,
+        limit=limit,
+        alpha=alpha,
+        exclude_movie_ids=exclude_requested or None,
+        neg_weight=neg_weight,
+    )
+
+
+@app.get("/api/moods/tree")
+def moods_tree():
+    return mood_engine.get_tree()
+
+
+@app.get("/api/moods/{node_id}/movies")
+def mood_movies(
+    node_id: str,
+    limit: int = Query(default=18, ge=1, le=30),
+    variant: str = Query(default="balanced"),
+    max_duration: int | None = Query(default=None, ge=1, le=600),
+):
+    if variant not in ("balanced", "hidden_gems", "acclaimed"):
+        raise HTTPException(
+            status_code=422,
+            detail="variant must be 'balanced', 'hidden_gems' or 'acclaimed'",
+        )
+    try:
+        return mood_engine.recommend_for_node(
+            node_id, limit=limit, variant=variant, max_duration=max_duration
+        )
+    except MoodNodeNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except MoodVectorsUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
 
 
 @app.post("/api/recommend/story")
@@ -775,4 +835,9 @@ def serve_genres_spa(genre_name: str | None = None):
 
 @app.get("/story")
 def serve_story_spa():
+    return _serve_index()
+
+
+@app.get("/moods")
+def serve_moods_spa():
     return _serve_index()

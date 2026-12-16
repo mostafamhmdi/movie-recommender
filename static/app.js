@@ -70,7 +70,7 @@ const ORBIT_ICON = `
 const state = {
   route: { name: "discover", movieId: null, genre: null },
   browse: {
-    mode: "acclaimed", // "acclaimed" | "archive" | "browse"
+    mode: "acclaimed", // "acclaimed" | "archive" | "browse" | "moods"
     q: "",
     genre: "",
     genreLabel: "",
@@ -122,9 +122,12 @@ const state = {
     searchItems: [],
     searchActive: -1,
     seeds: [],
+    excludeSeeds: [],
+    negWeight: 0.35,
     mode: "blend",
     modeExplicit: false,
     addMode: false,
+    excludeMode: false,
     _edgeMap: new Map(),
     _nodeEls: new Map(),
     _ringMap: new Map(),
@@ -201,6 +204,7 @@ const els = {
   graphNeighbors: document.getElementById("graph-neighbors"),
   journeyTrail: document.getElementById("journey-trail"),
   storyView: document.getElementById("story-view"),
+  moodTreeStage: document.getElementById("mood-tree-stage"),
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -396,6 +400,7 @@ function parseRoute(pathname = window.location.pathname, search = window.locatio
   if (pathname === "/" || pathname === "") return { name: "discover" };
   if (/^\/genres\/?$/.test(pathname)) return { name: "genres" };
   if (/^\/story\/?$/.test(pathname)) return { name: "story" };
+  if (/^\/moods\/?$/.test(pathname)) return { name: "moods" };
 
   const genreMatch = pathname.match(/^\/genres\/(.+?)\/?$/);
   if (genreMatch) {
@@ -414,6 +419,7 @@ function parseRoute(pathname = window.location.pathname, search = window.locatio
       name: "galaxy",
       movieId: recMatch[1] ? Number(recMatch[1]) : null,
       ids: null,
+      exclude: null,
       mode: null,
     };
     if (!recMatch[1]) {
@@ -425,6 +431,14 @@ function parseRoute(pathname = window.location.pathname, search = window.locatio
           .map((part) => Number(part.trim()))
           .filter((n) => Number.isInteger(n) && n > 0);
         if (ids.length) route.ids = ids.slice(0, 5);
+      }
+      const excludeParam = params.get("exclude");
+      if (excludeParam) {
+        const excluded = excludeParam
+          .split(",")
+          .map((part) => Number(part.trim()))
+          .filter((n) => Number.isInteger(n) && n > 0);
+        if (excluded.length) route.exclude = excluded.slice(0, 3);
       }
       const modeParam = params.get("mode");
       if (modeParam === "blend" || modeParam === "mix") route.mode = modeParam;
@@ -470,12 +484,30 @@ function handleRoute() {
     showGenreRoute(route.genre);
     return;
   }
+  if (route.name === "moods") {
+    showMoodRoute();
+    return;
+  }
   if (route.name === "story") {
     hideAllViews();
     els.storyView.classList.remove("hidden");
     document.title = "Story Search · CineVault";
     window.__cinevaultPrevRoute = "story";
     mountStoryView(els.storyView, { navigate, makePosterImage, ORBIT_ICON });
+    try {
+      const prefill = sessionStorage.getItem("cinevault.story.prefill");
+      if (prefill) {
+        sessionStorage.removeItem("cinevault.story.prefill");
+        const ta = els.storyView.querySelector("#story-prompt");
+        if (ta) {
+          ta.value = prefill;
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
+          ta.focus();
+        }
+      }
+    } catch (err) {
+      /* storage may be unavailable */
+    }
     return;
   }
   if (route.name === "movie") {
@@ -506,7 +538,11 @@ function galaxyTarget() {
   if (state.route.name === "movie" && state.route.movieId) {
     return `/recommend/${state.route.movieId}`;
   }
-  if (state.route.name === "galaxy" && state.graph.seeds.length > 1) {
+  if (
+    state.route.name === "galaxy" &&
+    state.graph.seeds.length &&
+    (state.graph.seeds.length > 1 || (state.graph.excludeSeeds || []).length)
+  ) {
     return galaxyUrlForSeeds(state.graph.seeds, state.graph.mode || "blend");
   }
   if (state.route.name === "galaxy" && state.graph.movieId) {
@@ -533,10 +569,59 @@ function hideAllViews() {
   els.storyView.classList.add("hidden");
 }
 
+let moodModulePromise = null;
+
+function setMoodStage(active) {
+  els.browseView.classList.toggle("is-mood-mode", active);
+  if (els.moodTreeStage) els.moodTreeStage.classList.toggle("hidden", !active);
+}
+
+async function mountMoodStage() {
+  if (!els.moodTreeStage) return;
+  try {
+    if (!moodModulePromise) moodModulePromise = import("/static/moods.js?v=3");
+    const mod = await moodModulePromise;
+    if (state.route.name !== "moods") return;
+    mod.mountMoodTree(els.moodTreeStage, {
+      navigate,
+      createMovieCard,
+      makePosterImage,
+      ORBIT_ICON,
+    });
+  } catch (err) {
+    els.moodTreeStage.innerHTML = `
+      <div class="mood-empty">
+        <strong>The mood atlas could not be opened.</strong>
+        <span>Refresh the page to try again.</span>
+      </div>`;
+  }
+}
+
+function showMoodRoute() {
+  hideAllViews();
+  els.browseView.classList.remove("hidden");
+  document.title = "Mood Tree — CineVault";
+  window.__cinevaultPrevRoute = "moods";
+  state.browse.mode = "moods";
+  els.heroWrap.classList.add("hidden");
+  els.genreBanner.classList.add("hidden");
+  els.discoverToolbar.classList.remove("is-genre");
+  els.modeToggle.classList.remove("hidden");
+  els.genreStripWrap.classList.add("hidden");
+  els.genrePresets.classList.add("hidden");
+  closeFiltersDrawer();
+  els.pagination.classList.add("hidden");
+  setMoodStage(true);
+  renderModeToggle();
+  void mountMoodStage();
+}
+
 function showDiscoverRoute() {
   hideAllViews();
   els.browseView.classList.remove("hidden");
+  setMoodStage(false);
   document.title = "CineVault — Local Film Archive";
+  if (state.browse.mode === "moods") state.browse.mode = "acclaimed";
 
   const wasGenre = state.browse.genre && state.browse.genreLabel;
   if (wasGenre && state.route.name === "discover" && state.browse.genreLabel) {
@@ -577,6 +662,7 @@ function showGenresRoute() {
 function showGenreRoute(name) {
   hideAllViews();
   els.browseView.classList.remove("hidden");
+  setMoodStage(false);
   document.title = `${name} — CineVault`;
   window.__cinevaultPrevRoute = "genre";
 
@@ -652,16 +738,24 @@ function showGalaxyRoute(movieId, route = null) {
     state.graph.pinnedId = null;
     state.graph.hoverId = null;
     state.graph.activeId = null;
+    const routeExclude = route && Array.isArray(route.exclude) ? route.exclude : [];
     state.graph.seeds = routeIds.map((id) => {
       const existing = state.graph.seeds.find((seed) => seed.id === id);
       return existing || { id, title: `Film #${id}`, year: null, poster_path: null };
     });
+    state.graph.excludeSeeds = routeExclude
+      .filter((id) => !routeIds.includes(id))
+      .map((id) => {
+        const existing = (state.graph.excludeSeeds || []).find((seed) => seed.id === id);
+        return existing || { id, title: `Film #${id}`, year: null, poster_path: null };
+      });
     renderSeedDock();
-    loadGalaxyMulti(routeIds, mode);
+    loadGalaxyMulti(routeIds, mode, routeExclude);
     return;
   }
 
   if (movieId) {
+    state.graph.excludeSeeds = [];
     if (!(state.graph.seeds.length === 1 && state.graph.seeds[0].id === movieId)) {
       state.graph.seeds = [];
       renderSeedDock();
@@ -1601,6 +1695,10 @@ function createMovieCard(movie, { matchPct = null, delay = 0 } = {}) {
 function bindBrowseControls() {
   els.modeToggle.querySelectorAll(".mode-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
+      if (pill.dataset.mode === "moods") {
+        navigate("/moods");
+        return;
+      }
       state.browse.mode = pill.dataset.mode;
       state.browse.page = 1;
       state.browse.preset = "";
@@ -1613,6 +1711,10 @@ function bindBrowseControls() {
       state.browse.maxVotes = "";
       state.browse.language = "";
       state.browse.sort = "popularity";
+      if (state.route.name === "moods") {
+        navigate("/");
+        return;
+      }
       syncBrowseControls();
       renderModeToggle();
       loadBrowse();
@@ -2117,22 +2219,62 @@ function renderMovieDetail(movie) {
 /* ----------------------------------------------------------------- galaxy */
 
 const GALAXY_SEARCH_PLACEHOLDER = "Search 364,000 films by title, director or cast…";
+const GALAXY_EXCLUDE_PLACEHOLDER = "Search a film vibe to exclude…";
 
-function galaxyUrlForSeeds(seeds, mode) {
+function galaxyUrlForSeeds(
+  seeds,
+  mode,
+  excludeSeeds = state.graph.excludeSeeds || [],
+  negWeight = state.graph.negWeight
+) {
   if (!seeds || !seeds.length) return "/recommend";
-  if (seeds.length === 1) return `/recommend/${seeds[0].id}`;
-  const ids = seeds.map((seed) => seed.id).join(",");
-  return `/recommend?ids=${ids}&mode=${mode || "blend"}`;
+  const excludes = (excludeSeeds || []).filter(
+    (seed) => seed && !seeds.some((pos) => pos.id === seed.id)
+  );
+  if (seeds.length === 1 && !excludes.length) return `/recommend/${seeds[0].id}`;
+  const params = new URLSearchParams();
+  params.set("ids", seeds.map((seed) => seed.id).join(","));
+  if (excludes.length) params.set("exclude", excludes.map((seed) => seed.id).join(","));
+  params.set("mode", mode || "blend");
+  if (typeof negWeight === "number" && Math.abs(negWeight - 0.35) > 1e-6) {
+    params.set("neg_weight", String(negWeight));
+  }
+  return `/recommend?${params.toString()}`;
 }
 
 function isMultiSeedMode() {
-  return state.graph.seeds.length > 1;
+  return (
+    state.graph.seeds.length > 1 ||
+    (state.graph.excludeSeeds && state.graph.excludeSeeds.length > 0)
+  );
 }
 
-function buildSeedChip(seed, { removable = false } = {}) {
+function buildSeedChip(seed, { removable = false, negative = false } = {}) {
   const chip = document.createElement("div");
-  chip.className = "seed-chip";
+  chip.className = "seed-chip" + (negative ? " is-negative" : "");
   chip.dataset.seedId = String(seed.id);
+  if (negative) chip.dataset.seedPolarity = "negative";
+
+  const polarity = document.createElement("button");
+  polarity.type = "button";
+  polarity.className = "seed-polarity";
+  polarity.textContent = negative ? "−" : "+";
+  polarity.setAttribute("aria-label", negative ? "Switch to positive seed" : "Switch to negative seed");
+  polarity.title = negative
+    ? "Switch to a positive seed"
+    : state.graph.seeds.length <= 1
+      ? "Add another positive seed before excluding this one"
+      : "Switch to an excluded vibe";
+  if (!negative && state.graph.seeds.length <= 1) {
+    polarity.disabled = true;
+  } else if (negative && state.graph.seeds.length >= 5) {
+    polarity.disabled = true;
+    polarity.title = "Constellation is full (5 positive films)";
+  }
+  polarity.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleSeedPolarity(seed, negative);
+  });
 
   const thumb = document.createElement("div");
   thumb.className = "seed-thumb";
@@ -2143,6 +2285,7 @@ function buildSeedChip(seed, { removable = false } = {}) {
   title.textContent = seed.title || `Film #${seed.id}`;
   title.title = title.textContent;
 
+  chip.appendChild(polarity);
   chip.appendChild(thumb);
   chip.appendChild(title);
 
@@ -2153,19 +2296,21 @@ function buildSeedChip(seed, { removable = false } = {}) {
     chip.appendChild(year);
   }
 
-  if (removable && state.graph.seeds.length > 1) {
+  const canRemove = negative ? true : removable && state.graph.seeds.length > 1;
+  if (canRemove) {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "seed-remove";
     remove.textContent = "×";
-    remove.title = "Remove from blend";
+    remove.title = negative ? "Remove excluded vibe" : "Remove from blend";
     remove.setAttribute(
       "aria-label",
-      `Remove ${seed.title || "film"} from constellation`
+      `Remove ${seed.title || "film"} from ${negative ? "excluded vibes" : "constellation"}`
     );
     remove.addEventListener("click", (e) => {
       e.stopPropagation();
-      removeSeedMovie(seed.id);
+      if (negative) removeExcludeSeed(movieIdOf(seed));
+      else removeSeedMovie(movieIdOf(seed));
     });
     chip.appendChild(remove);
   }
@@ -2173,10 +2318,15 @@ function buildSeedChip(seed, { removable = false } = {}) {
   return chip;
 }
 
+function movieIdOf(seed) {
+  return Number(seed && (seed.id ?? seed.movie_id));
+}
+
 function renderSeedDock() {
   const dock = els.galaxySeedDock;
   if (!dock) return;
   const seeds = state.graph.seeds || [];
+  const excludes = state.graph.excludeSeeds || [];
   const multi = seeds.length >= 2;
 
   if (els.galaxyModeToggle) {
@@ -2189,7 +2339,7 @@ function renderSeedDock() {
   }
 
   dock.innerHTML = "";
-  if (!seeds.length) {
+  if (!seeds.length && !excludes.length) {
     dock.classList.add("hidden");
     return;
   }
@@ -2199,22 +2349,63 @@ function renderSeedDock() {
     dock.appendChild(buildSeedChip(seed, { removable: seeds.length > 1 }));
   });
 
+  if (excludes.length) {
+    const sep = document.createElement("span");
+    sep.className = "seed-dock-polarity-sep";
+    sep.textContent = "AVOID";
+    sep.setAttribute("aria-hidden", "true");
+    dock.appendChild(sep);
+    excludes.forEach((seed) => {
+      dock.appendChild(buildSeedChip(seed, { removable: true, negative: true }));
+    });
+  }
+
   if (seeds.length < 5) {
     const addBtn = document.createElement("button");
     addBtn.type = "button";
-    addBtn.className = "seed-add-btn" + (state.graph.addMode ? " is-armed" : "");
+    addBtn.className =
+      "seed-add-btn" + (state.graph.addMode ? " is-armed" : "");
     addBtn.textContent = `+ Add film to blend (${seeds.length}/5)`;
     addBtn.title = "Focus the search to add another film to this constellation";
     addBtn.addEventListener("click", activateGalaxyAddMode);
     dock.appendChild(addBtn);
+  }
+
+  if (excludes.length < 3) {
+    const exclBtn = document.createElement("button");
+    exclBtn.type = "button";
+    exclBtn.className =
+      "seed-exclude-btn" + (state.graph.excludeMode ? " is-armed" : "");
+    exclBtn.textContent =
+      excludes.length > 0
+        ? `− Exclude vibe (${excludes.length}/3)`
+        : "− Exclude vibe";
+    exclBtn.title = "Search for a film whose vibe should be pushed away";
+    exclBtn.addEventListener("click", activateGalaxyExcludeMode);
+    dock.appendChild(exclBtn);
   }
 }
 
 function activateGalaxyAddMode() {
   if (state.graph.seeds.length >= 5) return;
   state.graph.addMode = true;
+  state.graph.excludeMode = false;
   els.galaxySearchInput.placeholder = "Adding to constellation… pick a film to append";
   els.galaxySearchWrap.classList.add("is-adding");
+  els.galaxySearchWrap.classList.remove("is-excluding");
+  renderSeedDock();
+  els.galaxySearchInput.focus();
+  const query = els.galaxySearchInput.value.trim();
+  if (query) fetchGalaxySearch(query);
+}
+
+function activateGalaxyExcludeMode() {
+  if ((state.graph.excludeSeeds || []).length >= 3) return;
+  state.graph.addMode = false;
+  state.graph.excludeMode = true;
+  els.galaxySearchInput.placeholder = GALAXY_EXCLUDE_PLACEHOLDER;
+  els.galaxySearchWrap.classList.remove("is-adding");
+  els.galaxySearchWrap.classList.add("is-excluding");
   renderSeedDock();
   els.galaxySearchInput.focus();
   const query = els.galaxySearchInput.value.trim();
@@ -2223,8 +2414,47 @@ function activateGalaxyAddMode() {
 
 function resetGalaxyAddMode() {
   state.graph.addMode = false;
+  state.graph.excludeMode = false;
   if (els.galaxySearchInput) els.galaxySearchInput.placeholder = GALAXY_SEARCH_PLACEHOLDER;
-  if (els.galaxySearchWrap) els.galaxySearchWrap.classList.remove("is-adding");
+  if (els.galaxySearchWrap) {
+    els.galaxySearchWrap.classList.remove("is-adding");
+    els.galaxySearchWrap.classList.remove("is-excluding");
+  }
+}
+
+function applyGalaxySeeds({ push = true } = {}) {
+  const seeds = state.graph.seeds || [];
+  const excludes = state.graph.excludeSeeds || [];
+  if (!seeds.length) return;
+  state.graph.pinnedId = null;
+  state.graph.hoverId = null;
+  state.graph.activeId = null;
+
+  if (seeds.length === 1 && !excludes.length) {
+    const only = seeds[0];
+    if (push) history.pushState({}, "", `/recommend/${only.id}`);
+    state.route = { name: "galaxy", movieId: only.id, ids: null, exclude: null, mode: null };
+    updateNav();
+    updateGraphButton();
+    renderSeedDock();
+    loadGalaxy(only.id);
+    return;
+  }
+
+  const mode = state.graph.mode || "blend";
+  const ids = seeds.map((seed) => seed.id);
+  const excludeIds = excludes.map((seed) => seed.id);
+  if (push) {
+    history.pushState({}, "", galaxyUrlForSeeds(seeds, mode, excludes, state.graph.negWeight));
+  }
+  state.route = { name: "galaxy", movieId: null, ids, exclude: excludeIds, mode };
+  updateNav();
+  updateGraphButton();
+  renderSeedDock();
+  loadGalaxyMulti(ids, mode, excludeIds);
+  if (push && window.matchMedia("(max-width: 960px)").matches) {
+    els.galaxyView.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 function addSeedMovie(movie) {
@@ -2233,30 +2463,76 @@ function addSeedMovie(movie) {
   if (state.graph.seeds.length >= 5) return;
 
   resetGalaxyAddMode();
+  state.graph.excludeSeeds = (state.graph.excludeSeeds || []).filter(
+    (seed) => seed.id !== movie.id
+  );
   state.graph.seeds.push(movie);
   if (state.graph.seeds.length >= 2 && !state.graph.modeExplicit) {
     state.graph.mode = "blend";
   }
-  state.graph.pinnedId = null;
-  state.graph.hoverId = null;
 
-  const seeds = state.graph.seeds;
-  if (seeds.length === 1) {
-    centerGalaxy(seeds[0].id, { push: true, meta: seeds[0] });
+  if (state.graph.seeds.length === 1 && !state.graph.excludeSeeds.length) {
+    centerGalaxy(state.graph.seeds[0].id, { push: true, meta: state.graph.seeds[0] });
     return;
   }
+  applyGalaxySeeds();
+}
 
-  const mode = state.graph.mode || "blend";
-  const ids = seeds.map((seed) => seed.id);
-  history.pushState({}, "", galaxyUrlForSeeds(seeds, mode));
-  state.route = { name: "galaxy", movieId: null, ids, mode };
-  updateNav();
-  updateGraphButton();
-  renderSeedDock();
-  loadGalaxyMulti(ids, mode);
-  if (window.matchMedia("(max-width: 960px)").matches) {
-    els.galaxyView.scrollIntoView({ behavior: "smooth", block: "start" });
+function addExcludeMovie(movie) {
+  if (!movie || movie.id == null) return;
+  if (state.graph.seeds.some((seed) => seed.id === movie.id)) return;
+  if ((state.graph.excludeSeeds || []).some((seed) => seed.id === movie.id)) return;
+  if ((state.graph.excludeSeeds || []).length >= 3) return;
+  if (!state.graph.seeds.length) {
+    const center = state.graph.payload && state.graph.payload.movie;
+    if (!center) return;
+    state.graph.seeds = [center];
   }
+
+  resetGalaxyAddMode();
+  state.graph.excludeSeeds = state.graph.excludeSeeds || [];
+  state.graph.excludeSeeds.push(movie);
+  ensureTrailMeta(movie);
+  applyGalaxySeeds();
+}
+
+function removeExcludeSeed(movieId) {
+  const excludes = state.graph.excludeSeeds || [];
+  const remaining = excludes.filter((seed) => seed.id !== movieId);
+  if (remaining.length === excludes.length) return;
+  state.graph.excludeSeeds = remaining;
+  resetGalaxyAddMode();
+  applyGalaxySeeds();
+}
+
+function toggleSeedPolarity(seed, currentlyNegative) {
+  const id = movieIdOf(seed);
+  if (currentlyNegative) {
+    if (state.graph.seeds.length >= 5) return;
+    state.graph.excludeSeeds = (state.graph.excludeSeeds || []).filter(
+      (entry) => entry.id !== id
+    );
+    if (!state.graph.seeds.some((entry) => entry.id === id)) {
+      state.graph.seeds.push({
+        id,
+        title: seed.title || `Film #${id}`,
+        year: seed.year || null,
+        poster_path: seed.poster_path || null,
+        genre: seed.genre || null,
+        director: seed.director || null,
+      });
+    }
+  } else {
+    if (state.graph.seeds.length <= 1) return;
+    if ((state.graph.excludeSeeds || []).length >= 3) return;
+    state.graph.seeds = state.graph.seeds.filter((entry) => entry.id !== id);
+    state.graph.excludeSeeds = state.graph.excludeSeeds || [];
+    if (!state.graph.excludeSeeds.some((entry) => entry.id === id)) {
+      state.graph.excludeSeeds.push(seed);
+    }
+  }
+  resetGalaxyAddMode();
+  applyGalaxySeeds();
 }
 
 function removeSeedMovie(movieId) {
@@ -2265,29 +2541,8 @@ function removeSeedMovie(movieId) {
   if (remaining.length === state.graph.seeds.length) return;
 
   state.graph.seeds = remaining;
-  state.graph.pinnedId = null;
-  state.graph.hoverId = null;
-  state.graph.activeId = null;
   resetGalaxyAddMode();
-
-  if (remaining.length === 1) {
-    const only = remaining[0];
-    history.pushState({}, "", `/recommend/${only.id}`);
-    state.route = { name: "galaxy", movieId: only.id, ids: null, mode: null };
-    updateNav();
-    updateGraphButton();
-    renderSeedDock();
-    loadGalaxy(only.id);
-  } else {
-    const mode = state.graph.mode || "blend";
-    const ids = remaining.map((seed) => seed.id);
-    history.pushState({}, "", galaxyUrlForSeeds(remaining, mode));
-    state.route = { name: "galaxy", movieId: null, ids, mode };
-    updateNav();
-    updateGraphButton();
-    renderSeedDock();
-    loadGalaxyMulti(ids, mode);
-  }
+  applyGalaxySeeds();
 }
 
 function switchGalaxyMode(mode) {
@@ -2300,12 +2555,13 @@ function switchGalaxyMode(mode) {
     return;
   }
   const ids = state.graph.seeds.map((seed) => seed.id);
+  const excludeIds = (state.graph.excludeSeeds || []).map((seed) => seed.id);
   history.pushState({}, "", galaxyUrlForSeeds(state.graph.seeds, mode));
-  state.route = { name: "galaxy", movieId: null, ids, mode };
+  state.route = { name: "galaxy", movieId: null, ids, exclude: excludeIds, mode };
   updateNav();
   updateGraphButton();
   renderSeedDock();
-  loadGalaxyMulti(ids, mode);
+  loadGalaxyMulti(ids, mode, excludeIds);
 }
 
 function reloadGalaxy() {
@@ -2383,10 +2639,13 @@ async function loadGalaxy(movieId) {
     if (seq !== state.graph.requestSeq) return;
 
     payload.seeds = payload.movie ? [payload.movie] : [];
+    payload.negative_seeds = [];
+    payload.neg_weight = state.graph.negWeight;
     payload.mode = "single";
     state.graph.payload = payload;
     state.graph.mode = state.graph.mode || "blend";
     state.graph.seeds = payload.seeds;
+    state.graph.excludeSeeds = [];
     state.graph.activeId = null;
     state.graph.hoverId = null;
     state.graph.pinnedId = null;
@@ -2405,7 +2664,7 @@ async function loadGalaxy(movieId) {
     renderJourneyTrail();
     updateGalaxyAura(payload.movie);
     document.title = `${payload.movie.title} — Galaxy · CineVault`;
-    state.route = { name: "galaxy", movieId: payload.movie.id, ids: null, mode: null };
+    state.route = { name: "galaxy", movieId: payload.movie.id, ids: null, exclude: null, mode: null };
     updateNav();
     updateGraphButton();
   } catch (err) {
@@ -2415,12 +2674,21 @@ async function loadGalaxy(movieId) {
   }
 }
 
-async function loadGalaxyMulti(ids, mode) {
+async function loadGalaxyMulti(ids, mode, excludeIdsParam = null) {
   const cleanIds = (ids || [])
     .map(Number)
     .filter((n) => Number.isInteger(n) && n > 0)
     .slice(0, 5);
   if (!cleanIds.length) return;
+  const rawExcludes =
+    excludeIdsParam !== null
+      ? excludeIdsParam
+      : (state.graph.excludeSeeds || []).map((seed) => seed.id);
+  const cleanExcludeIds = (rawExcludes || [])
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0 && !cleanIds.includes(n))
+    .filter((n, index, arr) => arr.indexOf(n) === index)
+    .slice(0, 3);
 
   const seq = ++state.graph.requestSeq;
   state.graph.movieId = cleanIds[0];
@@ -2430,12 +2698,16 @@ async function loadGalaxyMulti(ids, mode) {
   els.galaxyNodes.innerHTML = "";
   els.galaxyTiers.innerHTML = "";
 
+  const params = new URLSearchParams();
+  params.set("ids", cleanIds.join(","));
+  params.set("mode", mode || "blend");
+  params.set("limit", String(state.graph.neighbors));
+  params.set("alpha", String(state.graph.alpha));
+  params.set("neg_weight", String(state.graph.negWeight ?? 0.35));
+  if (cleanExcludeIds.length) params.set("exclude_ids", cleanExcludeIds.join(","));
+
   try {
-    const res = await fetch(
-      `/api/recommend/multi?ids=${encodeURIComponent(cleanIds.join(","))}&mode=${encodeURIComponent(
-        mode || "blend"
-      )}&limit=${state.graph.neighbors}&alpha=${state.graph.alpha}`
-    );
+    const res = await fetch(`/api/recommend/multi?${params.toString()}`);
     if (seq !== state.graph.requestSeq) return;
     if (!res.ok) throw new Error("multi galaxy failed");
     const payload = await res.json();
@@ -2443,12 +2715,19 @@ async function loadGalaxyMulti(ids, mode) {
 
     payload.seeds = Array.isArray(payload.seeds) ? payload.seeds : [];
     if (!payload.seeds.length) throw new Error("no seeds");
+    payload.negative_seeds = Array.isArray(payload.negative_seeds)
+      ? payload.negative_seeds
+      : [];
     payload.mode = payload.mode || mode || "blend";
+    payload.neg_weight =
+      typeof payload.neg_weight === "number" ? payload.neg_weight : state.graph.negWeight;
     payload.movie = payload.seeds[0];
 
     state.graph.payload = payload;
     state.graph.mode = payload.mode;
     state.graph.seeds = payload.seeds;
+    state.graph.excludeSeeds = payload.negative_seeds;
+    state.graph.negWeight = payload.neg_weight;
     state.graph.movieId = payload.seeds[0].id;
     state.graph.activeId = null;
     state.graph.hoverId = null;
@@ -2458,6 +2737,7 @@ async function loadGalaxyMulti(ids, mode) {
       ensureTrailMeta(seed);
       if (!state.graph.trail.includes(seed.id)) state.graph.trail.push(seed.id);
     });
+    payload.negative_seeds.forEach((seed) => ensureTrailMeta(seed));
 
     showGraphLoading(false);
     renderSeedDock();
@@ -2470,11 +2750,13 @@ async function loadGalaxyMulti(ids, mode) {
       titles.length > 2
         ? `${titles.slice(0, 2).join(" + ")} +${titles.length - 2}`
         : titles.join(" + ");
-    document.title = `${label || "Constellation"} — Galaxy · CineVault`;
+    const avoidTitles = payload.negative_seeds.map((seed) => seed.title).filter(Boolean);
+    document.title = `${label || "Constellation"}${avoidTitles.length ? " without " + avoidTitles[0] : ""} — Galaxy · CineVault`;
     state.route = {
       name: "galaxy",
       movieId: null,
       ids: payload.seeds.map((seed) => seed.id),
+      exclude: payload.negative_seeds.map((seed) => seed.id),
       mode: payload.mode,
     };
     updateNav();
@@ -2490,6 +2772,9 @@ function dedupeGalaxyItems(payload) {
   const seen = new Set();
   if (payload.movie && payload.movie.id != null) seen.add(payload.movie.id);
   for (const seed of payload.seeds || []) {
+    if (seed && seed.id != null) seen.add(seed.id);
+  }
+  for (const seed of payload.negative_seeds || []) {
     if (seed && seed.id != null) seen.add(seed.id);
   }
   const items = [];
@@ -2622,18 +2907,25 @@ function findFreeAngle(spec, ideal, placed, sunRect, sunX, sunY, stretch = 1) {
 
 function layoutGalaxy(items, W, H, options = {}) {
   const multi = Boolean(options.multi);
-  const seedCount = Math.max(2, Number(options.seedCount) || 0);
+  const seedCount = Math.max(1, Number(options.seedCount) || 0);
+  const negativeCount = Math.max(0, Number(options.negativeCount) || 0);
   let sunWidth;
   let sunHeight;
   let coreW = 0;
   let coreH = 0;
 
   if (multi) {
-    coreW = seedCount <= 3 ? 88 : 74;
+    const totalCards = seedCount + negativeCount;
+    coreW = totalCards <= 4 ? 88 : 76;
     const innerW = coreW - 18;
     const itemH = innerW * 1.5 + 20;
     const gap = 8;
-    coreH = 18 + seedCount * itemH + (seedCount - 1) * gap;
+    coreH = 18 + seedCount * itemH + Math.max(0, seedCount - 1) * gap;
+    if (negativeCount) {
+      const negInnerW = innerW * 0.78;
+      const negItemH = negInnerW * 1.5 + 20;
+      coreH += 18 + negativeCount * negItemH + Math.max(0, negativeCount - 1) * 6;
+    }
     sunWidth = coreW;
     sunHeight = coreH;
   } else {
@@ -2735,7 +3027,10 @@ function renderGalaxy(payload) {
       : payload.movie
         ? [payload.movie]
         : state.graph.seeds;
-  const isMulti = seeds.length >= 2;
+  const negatives = Array.isArray(payload.negative_seeds)
+    ? payload.negative_seeds
+    : state.graph.excludeSeeds || [];
+  const isMulti = seeds.length >= 2 || negatives.length > 0;
   state.graph._items = items;
   state.graph._edgeMap = new Map();
   state.graph._nodeEls = new Map();
@@ -2751,12 +3046,16 @@ function renderGalaxy(payload) {
 
   const W = els.galaxyCanvas.clientWidth || 1000;
   const H = els.galaxyCanvas.clientHeight || 880;
-  const layout = layoutGalaxy(items, W, H, { multi: isMulti, seedCount: seeds.length });
+  const layout = layoutGalaxy(items, W, H, {
+    multi: isMulti,
+    seedCount: seeds.length,
+    negativeCount: negatives.length,
+  });
   const { sunX, sunY, sunWidth, R3 } = layout;
 
   els.galaxyNodes.innerHTML = "";
   const sunEl = isMulti
-    ? buildMultiSunNode(seeds)
+    ? buildMultiSunNode(seeds, negatives)
     : buildSunNode(payload.movie || seeds[0], sunWidth);
   if (isMulti) sunEl.style.width = `${sunWidth}px`;
   sunEl.style.left = `${sunX}px`;
@@ -2771,6 +3070,7 @@ function renderGalaxy(payload) {
       state.graph._seedAnchors.set(Number(itemEl.dataset.seedId), {
         x: r.left - canvasRect.left + r.width / 2,
         y: r.top - canvasRect.top + r.height / 2,
+        negative: itemEl.classList.contains("is-negative"),
       });
     });
   }
@@ -2910,6 +3210,7 @@ function drawGalaxySvg(payload, layout, W, H, isMulti = false) {
       visible,
       hit,
       rays: [],
+      negativeRays: [],
       baseOpacity: Number(visible.getAttribute("stroke-opacity")) || 0.2,
       baseWidth: Number(visible.getAttribute("stroke-width")) || 1,
     };
@@ -2938,6 +3239,30 @@ function drawGalaxySvg(payload, layout, W, H, isMulti = false) {
         });
         rayLayer.appendChild(ray);
         edge.rays.push({ path: ray, score: Number(entry.score) || 0 });
+      });
+      const negBreakdown = Array.isArray(placement.item.negative_breakdown)
+        ? placement.item.negative_breakdown
+        : [];
+      negBreakdown.forEach((entry, rayIndex) => {
+        const anchor = state.graph._seedAnchors.get(Number(entry.movie_id)) || {
+          x: layout.sunX,
+          y: layout.sunY,
+        };
+        const rayLen = Math.hypot(px - anchor.x, py - anchor.y) || 1;
+        const rayBend =
+          Math.min(46, rayLen * 0.14) * (rayIndex % 2 === 0 ? -1 : 1);
+        const ray = svgEl("path", {
+          d: galaxyCurvePath(anchor.x, anchor.y, px, py, rayBend),
+          fill: "none",
+          stroke: "rgba(232,138,138,0.8)",
+          "stroke-opacity": 0,
+          "stroke-width": 1,
+          "stroke-dasharray": "3 5",
+          "stroke-linecap": "round",
+          "pointer-events": "none",
+        });
+        rayLayer.appendChild(ray);
+        edge.negativeRays.push({ path: ray, score: Number(entry.score) || 0 });
       });
     }
 
@@ -2988,48 +3313,73 @@ function buildSunNode(movie, width) {
   return el;
 }
 
-function buildMultiSunNode(seeds) {
+function buildMultiSunNode(seeds, negatives = []) {
   const el = document.createElement("div");
   el.className = "galaxy-node multi-sun";
   el.setAttribute("role", "group");
-  el.setAttribute("aria-label", `Constellation of ${seeds.length} films`);
+  el.setAttribute(
+    "aria-label",
+    `Constellation of ${seeds.length} film${seeds.length === 1 ? "" : "s"}${
+      negatives.length ? ` avoiding ${negatives.length}` : ""
+    }`
+  );
 
   const core = document.createElement("div");
-  core.className = "multi-sun-core";
+  core.className = "multi-sun-core" + (negatives.length ? " has-negatives" : "");
 
-  seeds.forEach((seed) => {
+  const buildItem = (seed, negative) => {
     const item = document.createElement("div");
-    item.className = "multi-sun-item";
+    item.className = "multi-sun-item" + (negative ? " is-negative" : "");
     item.dataset.seedId = String(seed.id);
+    if (negative) item.dataset.seedPolarity = "negative";
 
     const poster = document.createElement("div");
     poster.className = "multi-sun-poster";
     poster.appendChild(makePosterImage(seed, { className: "", lazy: false, variant: "graph" }));
 
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "multi-sun-title-row";
+    const polarity = document.createElement("span");
+    polarity.className = "multi-sun-polarity";
+    polarity.textContent = negative ? "−" : "+";
+    polarity.setAttribute("aria-hidden", "true");
     const title = document.createElement("div");
     title.className = "multi-sun-title";
     title.textContent = seed.title || `Film #${seed.id}`;
     title.title = title.textContent;
+    titleWrap.appendChild(polarity);
+    titleWrap.appendChild(title);
 
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "multi-sun-remove";
     remove.textContent = "×";
-    remove.title = "Remove from blend";
+    remove.title = negative ? "Remove excluded vibe" : "Remove from blend";
     remove.setAttribute(
       "aria-label",
-      `Remove ${seed.title || "film"} from constellation`
+      `Remove ${seed.title || "film"} from ${negative ? "excluded vibes" : "constellation"}`
     );
     remove.addEventListener("click", (e) => {
       e.stopPropagation();
-      removeSeedMovie(seed.id);
+      if (negative) removeExcludeSeed(movieIdOf(seed));
+      else removeSeedMovie(movieIdOf(seed));
     });
 
     item.appendChild(poster);
-    item.appendChild(title);
+    item.appendChild(titleWrap);
     item.appendChild(remove);
-    core.appendChild(item);
-  });
+    return item;
+  };
+
+  seeds.forEach((seed) => core.appendChild(buildItem(seed, false)));
+
+  if (negatives.length) {
+    const divider = document.createElement("div");
+    divider.className = "multi-sun-avoid-divider";
+    divider.innerHTML = `<span>AVOID</span>`;
+    core.appendChild(divider);
+    negatives.forEach((seed) => core.appendChild(buildItem(seed, true)));
+  }
 
   el.appendChild(core);
   return el;
@@ -3109,6 +3459,15 @@ function updateGalaxyActiveVisual(id) {
         ray.path.setAttribute("stroke-opacity", (0.22 + 0.72 * score).toFixed(3));
         ray.path.setAttribute("stroke-width", (1 + 2.4 * score).toFixed(2));
       });
+      (edge.negativeRays || []).forEach((ray) => {
+        if (!isActive) {
+          ray.path.setAttribute("stroke-opacity", 0);
+          return;
+        }
+        const score = clamp(Number(ray.score) || 0, 0, 1);
+        ray.path.setAttribute("stroke-opacity", (0.10 + 0.28 * score).toFixed(3));
+        ray.path.setAttribute("stroke-width", (0.9 + 1.2 * score).toFixed(2));
+      });
     } else {
       edge.visible.setAttribute("stroke", isActive ? "#f3c66f" : "rgba(229,169,60,0.8)");
       edge.visible.setAttribute(
@@ -3175,7 +3534,10 @@ function renderGalaxyTiers(payload, items, seeds = null, isMulti = false) {
         : center
           ? [center]
           : [];
-  const multi = isMulti || seedList.length >= 2;
+  const negativeList = Array.isArray(payload.negative_seeds)
+    ? payload.negative_seeds
+    : state.graph.excludeSeeds || [];
+  const multi = isMulti || seedList.length >= 2 || negativeList.length > 0;
 
   if (multi) {
     const seedRow = document.createElement("div");
@@ -3183,6 +3545,15 @@ function renderGalaxyTiers(payload, items, seeds = null, isMulti = false) {
     seedList.forEach((seed) => {
       seedRow.appendChild(buildSeedChip(seed, { removable: true }));
     });
+    if (negativeList.length) {
+      const sep = document.createElement("span");
+      sep.className = "mobile-seed-avoid";
+      sep.textContent = "AVOID";
+      seedRow.appendChild(sep);
+      negativeList.forEach((seed) => {
+        seedRow.appendChild(buildSeedChip(seed, { removable: true, negative: true }));
+      });
+    }
     els.galaxyTiers.appendChild(seedRow);
   } else {
     const sun = document.createElement("div");
@@ -3355,6 +3726,31 @@ function renderInspector(movie, { isCenter = false, isMulti = false } = {}) {
       box.appendChild(breakdownBox);
     }
 
+    if (
+      isMulti &&
+      Array.isArray(movie.negative_breakdown) &&
+      movie.negative_breakdown.length
+    ) {
+      const repelBox = document.createElement("div");
+      repelBox.className = "inspector-repel";
+      const repelTitle = document.createElement("p");
+      repelTitle.className = "inspector-repel-title";
+      repelTitle.textContent = "Repelled from";
+      repelBox.appendChild(repelTitle);
+      const chips = document.createElement("div");
+      chips.className = "inspector-repel-chips";
+      movie.negative_breakdown.forEach((entry) => {
+        const pct = clamp(Math.round((Number(entry.score) || 0) * 100), 0, 100);
+        const chip = document.createElement("span");
+        chip.className = "repel-chip";
+        chip.textContent = `${entry.title || `Film #${entry.movie_id}`} · ${pct}%`;
+        chip.title = `Avoided vibe similarity: ${pct}%`;
+        chips.appendChild(chip);
+      });
+      repelBox.appendChild(chips);
+      box.appendChild(repelBox);
+    }
+
     const payload = state.graph.payload;
     let center = null;
     if (payload) {
@@ -3405,6 +3801,19 @@ function renderInspector(movie, { isCenter = false, isMulti = false } = {}) {
       );
       actions.appendChild(addBtn);
       actions.appendChild(soloBtn);
+
+      const excludeSeeds = state.graph.excludeSeeds || [];
+      const alreadyExcluded = excludeSeeds.some((seed) => seed.id === movie.id);
+      const alreadyPositive = state.graph.seeds.some((seed) => seed.id === movie.id);
+      if (!alreadyExcluded && !alreadyPositive && excludeSeeds.length < 3) {
+        const avoidBtn = document.createElement("button");
+        avoidBtn.type = "button";
+        avoidBtn.className = "btn btn-ghost inspector-avoid-btn";
+        avoidBtn.textContent = "− Avoid this vibe";
+        avoidBtn.title = "Push recommendations away from this film's vibe";
+        avoidBtn.addEventListener("click", () => addExcludeMovie(movie));
+        actions.appendChild(avoidBtn);
+      }
     } else {
       const centerBtn = document.createElement("button");
       centerBtn.type = "button";
@@ -3414,6 +3823,22 @@ function renderInspector(movie, { isCenter = false, isMulti = false } = {}) {
         centerGalaxy(movie.id, { push: true, meta: movie })
       );
       actions.appendChild(centerBtn);
+
+      const excludeSeeds = state.graph.excludeSeeds || [];
+      const alreadyExcluded = excludeSeeds.some((seed) => seed.id === movie.id);
+      const isCurrentSun =
+        state.graph.payload &&
+        state.graph.payload.movie &&
+        state.graph.payload.movie.id === movie.id;
+      if (!alreadyExcluded && !isCurrentSun && excludeSeeds.length < 3) {
+        const avoidBtn = document.createElement("button");
+        avoidBtn.type = "button";
+        avoidBtn.className = "btn btn-ghost inspector-avoid-btn";
+        avoidBtn.textContent = "− Avoid this vibe";
+        avoidBtn.title = "Push recommendations away from this film's vibe";
+        avoidBtn.addEventListener("click", () => addExcludeMovie(movie));
+        actions.appendChild(avoidBtn);
+      }
     }
     const detailBtn = document.createElement("button");
     detailBtn.type = "button";
@@ -3496,6 +3921,7 @@ function centerGalaxy(movieId, { push = true, fromTrail = false, meta = null } =
 
   state.graph.movieId = movieId;
   state.graph.seeds = meta ? [meta] : [];
+  state.graph.excludeSeeds = [];
   state.graph.pinnedId = null;
   state.graph.hoverId = null;
   resetGalaxyAddMode();
@@ -3736,6 +4162,26 @@ function renderGalaxySearchResults(items) {
       row.appendChild(addBtn);
     }
 
+    const excludeSeeds = state.graph.excludeSeeds || [];
+    const alreadyExcluded = excludeSeeds.some((seed) => seed.id === item.id);
+    if (!alreadySeed && !alreadyExcluded && excludeSeeds.length < 3) {
+      const avoidBtn = document.createElement("button");
+      avoidBtn.type = "button";
+      avoidBtn.className = "graph-result-avoid";
+      avoidBtn.textContent = "− Avoid";
+      avoidBtn.title = `Exclude ${item.title}'s vibe from the constellation`;
+      avoidBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        pushRecent(item);
+        resetGalaxyAddMode();
+        els.galaxySearchInput.value = "";
+        els.galaxySearchClear.classList.add("hidden");
+        closeGalaxySearch();
+        addExcludeMovie(item);
+      });
+      row.appendChild(avoidBtn);
+    }
+
     row.addEventListener("click", () => chooseGalaxySearchItem(item));
     box.appendChild(row);
   });
@@ -3756,15 +4202,19 @@ function setGalaxySearchActive(index) {
 
 function chooseGalaxySearchItem(item) {
   const append = state.graph.addMode;
+  const exclude = state.graph.excludeMode;
   resetGalaxyAddMode();
   closeGalaxySearch();
   els.galaxySearchInput.value = "";
   els.galaxySearchClear.classList.add("hidden");
   pushRecent(item);
-  if (append) {
+  if (exclude) {
+    addExcludeMovie(item);
+  } else if (append) {
     addSeedMovie(item);
   } else {
     state.graph.seeds = [item];
+    state.graph.excludeSeeds = [];
     renderSeedDock();
     centerGalaxy(item.id, { push: true, meta: item });
   }

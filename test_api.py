@@ -379,6 +379,129 @@ with TestClient(app) as client:
     r = client.get("/api/recommend/multi?ids=999999998,999999999")
     check("unknown multi ids return 404", r.status_code == 404, str(r.status_code))
 
+    print("\n=== 9b-2. Negative seeds (multi exclude_ids) ===")
+    neg_res, _ = timed(
+        "multi 1 positive + 1 negative",
+        lambda: client.get(
+            "/api/recommend/multi?ids=337876&exclude_ids=300294&mode=blend&limit=12&alpha=0.60&neg_weight=0.35"
+        ),
+    )
+    check("negative multi status 200", neg_res.status_code == 200, str(neg_res.status_code))
+    neg_payload = neg_res.json()
+    neg_items = neg_payload.get("items", [])
+    neg_seed_ids = [s.get("id") for s in neg_payload.get("negative_seeds", [])]
+    check("negative_seeds hydrated", neg_seed_ids == [300294], str(neg_seed_ids))
+    check(
+        "negative items present and excluded absent",
+        len(neg_items) > 0
+        and all(item["id"] not in (337876, 300294) for item in neg_items),
+        str([item.get("id") for item in neg_items[:5]]),
+    )
+    check(
+        "negative_breakdown returned per item",
+        all(
+            [b.get("movie_id") for b in item.get("negative_breakdown", [])] == [300294]
+            for item in neg_items
+        ),
+        str(neg_items[0].get("negative_breakdown") if neg_items else None),
+    )
+    check("neg_weight echoed", abs(float(neg_payload.get("neg_weight", -1)) - 0.35) < 1e-6)
+
+    neg_blend, _ = timed(
+        "multi 2 positives + 1 negative",
+        lambda: client.get(
+            "/api/recommend/multi?ids=337876,323749&exclude_ids=300294&mode=blend&limit=8&alpha=0.60"
+        ),
+    )
+    neg_blend_items = neg_blend.json().get("items", [])
+    check(
+        "multi positive blend with negative works",
+        neg_blend.status_code == 200
+        and len(neg_blend_items) > 0
+        and all(item["id"] not in (337876, 323749, 300294) for item in neg_blend_items),
+        str(neg_blend.status_code),
+    )
+    r = client.get("/api/recommend/multi?ids=337876&exclude_ids=300294,334079,323749,1")
+    check("more than 3 exclude_ids returns 422", r.status_code == 422, str(r.status_code))
+
+    print("\n=== 9d. Mood Tree endpoint ===")
+    tree_res = client.get("/api/moods/tree")
+    check("mood tree status 200", tree_res.status_code == 200, str(tree_res.status_code))
+    tree_payload = tree_res.json()
+    mood_nodes = tree_payload.get("nodes", {})
+    leaf_nodes = [n for n in mood_nodes.values() if n.get("level") == 3]
+    branch_nodes = [n for n in mood_nodes.values() if n.get("level") == 2]
+    check("mood tree vectors_ready", tree_payload.get("vectors_ready") is True)
+    check("mood tree 6 roots", len(tree_payload.get("roots", [])) == 6, str(len(tree_payload.get("roots", []))))
+    check(
+        "mood tree 18 branches + >=30 leaves",
+        len(branch_nodes) == 18 and len(leaf_nodes) >= 30,
+        f"{len(branch_nodes)} branches, {len(leaf_nodes)} leaves",
+    )
+    check(
+        "mood nodes expose query_text metadata without vectors",
+        all(
+            isinstance(n.get("query_text"), str) and len(n["query_text"]) > 0 and "vector" not in n
+            for n in mood_nodes.values()
+            if n.get("level") in (2, 3)
+        )
+        and all("vector" not in n for n in mood_nodes.values()),
+    )
+
+    leaf_id = "leaf-time-loops"
+    mood_leaf_res, _ = timed(
+        "mood leaf balanced (live)",
+        lambda: client.get(f"/api/moods/{leaf_id}/movies?limit=18&variant=balanced"),
+    )
+    mood_leaf_payload = mood_leaf_res.json()
+    mood_leaf_items = mood_leaf_payload.get("items", [])
+    check(
+        "mood leaf movies 200 + non-empty + path",
+        mood_leaf_res.status_code == 200
+        and len(mood_leaf_items) > 0
+        and len(mood_leaf_payload.get("path", [])) == 3,
+        str(mood_leaf_res.status_code),
+    )
+
+    mood_gems_res = client.get(f"/api/moods/{leaf_id}/movies?limit=12&variant=hidden_gems")
+    mood_gems_payload = mood_gems_res.json()
+    mood_gems_items = mood_gems_payload.get("items", [])
+    check(
+        "mood hidden_gems variant honored",
+        mood_gems_res.status_code == 200
+        and mood_gems_payload.get("variant") == "hidden_gems"
+        and len(mood_gems_items) > 0
+        and all(
+            (item.get("imdb_voting") or 0) >= 500 and (item.get("imdb_rating") or 0) >= 6.5
+            for item in mood_gems_items
+        ),
+        str([(i.get("imdb_rating"), i.get("imdb_voting")) for i in mood_gems_items[:3]]),
+    )
+
+    mood_short_res = client.get(f"/api/moods/{leaf_id}/movies?limit=12&max_duration=105")
+    mood_short_payload = mood_short_res.json()
+    mood_short_items = mood_short_payload.get("items", [])
+    check(
+        "mood max_duration=105 override honored",
+        mood_short_res.status_code == 200
+        and len(mood_short_items) > 0
+        and all(0 < (item.get("duration") or 9999) <= 105 for item in mood_short_items),
+        str([(i.get("title"), i.get("duration")) for i in mood_short_items[:3]]),
+    )
+    r = client.get("/api/moods/does-not-exist/movies")
+    check("mood unknown node returns 404", r.status_code == 404, str(r.status_code))
+
+    print("\n=== 9e. Genre showcase poster paths ===")
+    showcase_res = client.get("/api/genres/showcase")
+    showcase_genres = {g.get("name"): g for g in showcase_res.json().get("genres", [])}
+    for genre_name in ("Drama", "Horror"):
+        posters = showcase_genres.get(genre_name, {}).get("posters", [])
+        check(
+            f"showcase {genre_name} returns 3 non-empty poster paths",
+            len(posters) == 3 and all(isinstance(p, str) and p.strip() for p in posters),
+            str(posters),
+        )
+
     print("\n=== 9c. Story prompt parser & endpoint ===")
     p_neg = story_engine.parse_prompt("یه فیلم علمی تخیلی که ترسناک نباشه")
     check(
@@ -541,6 +664,45 @@ with TestClient(app) as client:
             str([item.get("title") for item in neg_items[:3]]),
         )
 
+        r_gem = client.post(
+            "/api/recommend/story",
+            json={"prompt": "hidden gem", "limit": 8},
+        )
+        gem_items = r_gem.json().get("items", [])
+        check(
+            "hidden_gem quality floor enforced",
+            r_gem.status_code == 200
+            and len(gem_items) > 0
+            and all(
+                (item.get("imdb_voting") or 0) >= 500
+                and (item.get("imdb_rating") or 0) >= 6.5
+                for item in gem_items
+            ),
+            str([
+                (item.get("title"), item.get("imdb_voting"), item.get("imdb_rating"))
+                for item in gem_items[:3]
+            ]),
+        )
+
+        r_short_genre = client.post(
+            "/api/recommend/story",
+            json={"prompt": "A mystery story", "limit": 8},
+        )
+        short_genre_items = r_short_genre.json().get("items", [])
+        check(
+            "short story enforces positive genre filter",
+            r_short_genre.status_code == 200
+            and len(short_genre_items) > 0
+            and all(
+                "mystery" in {g.strip().lower() for g in str(item.get("genre") or "").split(",")}
+                for item in short_genre_items
+            ),
+            str([
+                (item.get("title"), item.get("genre"))
+                for item in short_genre_items[:3]
+            ]),
+        )
+
         r_year = client.post(
             "/api/recommend/story",
             json={"prompt": "A dream heist story before 1960", "limit": 5},
@@ -604,7 +766,7 @@ with TestClient(app) as client:
     r = client.get("/api/movies/999999999/similar")
     check("unknown movie returns 404", r.status_code == 404)
 
-    for path in ["/", "/movie/2", "/recommend", "/recommend/2", "/genres", "/genres/Drama", "/genres/Science%20Fiction"]:
+    for path in ["/", "/movie/2", "/recommend", "/recommend/2", "/genres", "/genres/Drama", "/genres/Science%20Fiction", "/moods"]:
         rr = client.get(path)
         check(f"{path} serves SPA", rr.status_code == 200 and "CineVault" in rr.text)
 

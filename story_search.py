@@ -1718,7 +1718,7 @@ class StorySearchEngine:
                 s_sem_raw[pv] = combined_plot
             del s_pl_compact
 
-        s_text_raw = s_sem_raw + 0.12 * s_lex
+        s_text_raw = s_sem_raw + 0.06 * s_lex
         s_text_norm = _row_normalize(s_text_raw)
 
         # Layer 4: anchor fusion & PRF.
@@ -1868,7 +1868,7 @@ class StorySearchEngine:
             else:
                 mult[country_mask] *= 1.35
 
-        # Positive genres: soft boost, hard filter only without story text.
+        # Positive genres: hard filter for short stories, otherwise soft boost.
         req_bits: list[int] = []
         for genre in active_genres:
             bit = GENRE_BIT_LOOKUP.get(genre.lower())
@@ -1884,9 +1884,36 @@ class StorySearchEngine:
             genre_mult = np.minimum(
                 1.40, np.power(1.25, genre_matches.astype(np.float32))
             ).astype(np.float32)
-            if not story_has_text:
+            story_word_count = len(_WORD_RE.findall(parsed["clean_story_query"]))
+            if story_word_count <= 4:
+                if len(req_bits) > 1:
+                    all_match = genre_matches == len(req_bits)
+                    all_valid = int(
+                        np.count_nonzero(all_match & ~hard_mask & (s_base >= 0))
+                    )
+                    if all_valid >= 5:
+                        hard_mask |= ~all_match
+                    else:
+                        any_match = genre_matches > 0
+                        any_valid = int(
+                            np.count_nonzero(any_match & ~hard_mask & (s_base >= 0))
+                        )
+                        if any_valid >= 5:
+                            hard_mask |= ~any_match
+                        else:
+                            mult *= genre_mult
+                else:
+                    any_match = genre_matches > 0
+                    any_valid = int(
+                        np.count_nonzero(any_match & ~hard_mask & (s_base >= 0))
+                    )
+                    if any_valid >= 5:
+                        hard_mask |= ~any_match
+                    else:
+                        mult *= genre_mult
+            elif not story_has_text:
                 would_remain = int(
-                    np.count_nonzero((genre_matches > 0) & ~hard_mask)
+                    np.count_nonzero((genre_matches > 0) & ~hard_mask & (s_base >= 0))
                 )
                 if would_remain > 0:
                     hard_mask |= genre_matches == 0
@@ -1903,6 +1930,17 @@ class StorySearchEngine:
             gem = (votes >= 500) & (votes <= 45000) & (ratings >= 7.0)
             quality[gem] *= 1.20
             quality[votes > 250000] *= 0.65
+            gem_floor = ~((votes >= 500) & (ratings >= 6.5))
+            floor_valid = int(
+                np.count_nonzero((s_base >= 0) & ~hard_mask & ~gem_floor)
+            )
+            if floor_valid < 5:
+                gem_floor = ~((votes >= 100) & (ratings >= 6.0))
+                floor_valid = int(
+                    np.count_nonzero((s_base >= 0) & ~hard_mask & ~gem_floor)
+                )
+            if floor_valid >= 5:
+                hard_mask |= gem_floor
         elif intent == "acclaimed":
             acclaimed = (ratings >= 7.8) & (votes >= 25000)
             quality[acclaimed] *= 1.18

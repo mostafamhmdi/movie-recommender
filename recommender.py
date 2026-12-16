@@ -643,12 +643,15 @@ class RecommenderEngine:
         mode: str = "blend",
         limit: int = 12,
         alpha: float = DEFAULT_ALPHA,
+        exclude_movie_ids: list[int] | None = None,
+        neg_weight: float = 0.35,
     ) -> dict[str, Any]:
-        """Multi-seed hybrid recommendations ("blend" intersection or "mix" union)."""
+        """Multi-seed hybrid recommendations with optional negative seeds."""
         if mode not in ("blend", "mix"):
             mode = "blend"
         limit = max(1, min(int(limit), 30))
         alpha = float(min(1.0, max(0.0, alpha)))
+        neg_weight = float(min(0.8, max(0.0, float(neg_weight))))
 
         cleaned_ids: list[int] = []
         seen: set[int] = set()
@@ -663,7 +666,27 @@ class RecommenderEngine:
             cleaned_ids.append(mid)
         cleaned_ids = cleaned_ids[:5]
 
-        empty = {"seeds": [], "mode": mode, "alpha": round(alpha, 4), "items": []}
+        cleaned_neg_ids: list[int] = []
+        seen_neg: set[int] = set()
+        for raw_id in exclude_movie_ids or []:
+            try:
+                mid = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if mid <= 0 or mid in seen or mid in seen_neg:
+                continue
+            seen_neg.add(mid)
+            cleaned_neg_ids.append(mid)
+        cleaned_neg_ids = cleaned_neg_ids[:3]
+
+        empty = {
+            "seeds": [],
+            "negative_seeds": [],
+            "mode": mode,
+            "alpha": round(alpha, 4),
+            "neg_weight": round(neg_weight, 4),
+            "items": [],
+        }
         if not self.ready or not cleaned_ids:
             return empty
 
@@ -679,12 +702,28 @@ class RecommenderEngine:
             seed_valid.append((mid, idx))
             seed_summaries.append(summary)
 
+        neg_summaries: list[dict[str, Any]] = []
+        neg_valid: list[tuple[int, int]] = []
+        for mid in cleaned_neg_ids:
+            idx = self.index_for_movie_id(mid)
+            if idx is None:
+                continue
+            summary = self.get_movie_summary(mid)
+            if summary is None:
+                continue
+            neg_valid.append((mid, idx))
+            neg_summaries.append(summary)
+
         if not seed_valid:
+            empty["negative_seeds"] = neg_summaries
             return empty
 
         seed_ids = [mid for mid, _ in seed_valid]
         qidx = np.array([idx for _, idx in seed_valid], dtype=np.int64)
         k = len(seed_ids)
+        neg_ids = [mid for mid, _ in neg_valid]
+        neg_qidx = np.array([idx for _, idx in neg_valid], dtype=np.int64)
+        k_neg = len(neg_ids)
         assert (
             self.overview is not None
             and self.qm is not None
@@ -693,12 +732,13 @@ class RecommenderEngine:
         )
         n = self.overview.shape[0]
 
+        all_qidx = np.concatenate([qidx, neg_qidx]) if k_neg else qidx
         raw_scores, s_story, s_meta, _eff_alpha = self.score_batch(
-            qidx, alpha=alpha, apply_quality=False
+            all_qidx, alpha=alpha, apply_quality=False
         )
 
         excluded = np.zeros(n, dtype=bool)
-        excluded[qidx] = True
+        excluded[all_qidx] = True
         if self._invalid_mask is not None:
             excluded |= self._invalid_mask
         q_durations = self.durations[qidx]
@@ -716,17 +756,27 @@ class RecommenderEngine:
         raw = np.asarray(raw_scores, dtype=np.float32).copy()
         raw[:, excluded] = 0.0
         norm_rows = np.zeros_like(raw, dtype=np.float32)
-        for r in range(k):
+        for r in range(k + k_neg):
             row_max = float(raw[r].max()) if n else 0.0
             if row_max > 1e-6:
                 np.clip(raw[r] / row_max, 0.0, 1.0, out=norm_rows[r])
 
-        if mode == "blend":
+        pos_norm = norm_rows[:k]
+        neg_norm = norm_rows[k:]
+        if k == 1:
+            pos_agg = pos_norm[0]
+        elif mode == "blend":
             eps = 0.02
-            agg = np.exp(np.mean(np.log(norm_rows + eps), axis=0)) - eps
-            np.clip(agg, 0.0, 1.0, out=agg)
+            pos_agg = np.exp(np.mean(np.log(pos_norm + eps), axis=0)) - eps
+            np.clip(pos_agg, 0.0, 1.0, out=pos_agg)
         else:
-            agg = 0.70 * norm_rows.max(axis=0) + 0.30 * norm_rows.mean(axis=0)
+            pos_agg = 0.70 * pos_norm.max(axis=0) + 0.30 * pos_norm.mean(axis=0)
+
+        if k_neg:
+            neg_agg = 0.70 * neg_norm.max(axis=0) + 0.30 * neg_norm.mean(axis=0)
+            agg = np.clip(pos_agg - neg_weight * neg_agg, 0.0, 1.0)
+        else:
+            agg = pos_agg
 
         final_scores = (agg * self.qm).astype(np.float32, copy=False).copy()
         final_scores[excluded] = -1.0
@@ -777,11 +827,11 @@ class RecommenderEngine:
             if row is None:
                 continue
             col = int(i)
-            norm_col = norm_rows[:, col]
+            norm_col = pos_norm[:, col]
             best_r = int(np.argmax(norm_col))
             if mode == "blend":
-                story_val = float(np.mean(s_story[:, col]))
-                meta_val = float(np.mean(s_meta[:, col]))
+                story_val = float(np.mean(s_story[:k, col]))
+                meta_val = float(np.mean(s_meta[:k, col]))
             else:
                 story_val = float(s_story[best_r, col])
                 meta_val = float(s_meta[best_r, col])
@@ -789,9 +839,17 @@ class RecommenderEngine:
                 {
                     "movie_id": int(seed_ids[r]),
                     "title": seed_summaries[r].get("title"),
-                    "score": _round(float(norm_rows[r, col]), 4),
+                    "score": _round(float(pos_norm[r, col]), 4),
                 }
                 for r in range(k)
+            ]
+            negative_breakdown = [
+                {
+                    "movie_id": int(neg_ids[r]),
+                    "title": neg_summaries[r].get("title"),
+                    "score": _round(float(neg_norm[r, col]), 4),
+                }
+                for r in range(k_neg)
             ]
             item = {
                 "id": row["id"],
@@ -810,14 +868,17 @@ class RecommenderEngine:
                 "meta_sim": _round(meta_val),
                 "rank": len(items) + 1,
                 "breakdown": breakdown,
+                "negative_breakdown": negative_breakdown,
                 "primary_seed_id": int(seed_ids[best_r]),
             }
             items.append(item)
 
         return {
             "seeds": seed_summaries,
+            "negative_seeds": neg_summaries,
             "mode": mode,
             "alpha": round(alpha, 4),
+            "neg_weight": round(neg_weight, 4),
             "items": items,
         }
 

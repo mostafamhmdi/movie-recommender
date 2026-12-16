@@ -12,8 +12,9 @@
     href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css" />
-  <link rel="stylesheet" href="/static/story.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/story.css?v=3" />
+  <link rel="stylesheet" href="/static/moods.css?v=3" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -98,6 +99,7 @@
         <div class="discover-toolbar" id="discover-toolbar">
           <div class="mode-toggle" id="mode-toggle" role="group" aria-label="Discovery mode">
             <button type="button" class="mode-pill is-active" data-mode="acclaimed">Acclaimed Picks</button>
+            <button type="button" class="mode-pill" data-mode="moods">Mood Tree</button>
             <button type="button" class="mode-pill" data-mode="archive">Deep Archive Shuffle</button>
           </div>
           <div class="toolbar-actions">
@@ -112,6 +114,8 @@
             </button>
           </div>
         </div>
+
+        <section id="mood-tree-stage" class="mood-tree-stage hidden" aria-live="polite"></section>
 
         <div class="genre-strip-wrap" id="genre-strip-wrap">
           <div class="genre-strip" id="genre-strip" role="tablist" aria-label="Genres"></div>
@@ -299,6 +303,6 @@
     <section id="story-view" class="view story-view hidden" aria-live="polite"></section>
   </main>
 
-  <script src="/static/app.js" type="module"></script>
+  <script src="/static/app.js?v=3" type="module"></script>
 </body>
 </html>
